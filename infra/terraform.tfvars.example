@@ -1,0 +1,4 @@
+subscription_id = "00000000-0000-0000-0000-000000000000"
+github_repo     = "your-user/Swedish-Electricity-Forecast"
+image           = "ghcr.io/your-user/swedish-electricity-forecast:latest"
+entsoe_token    = "00000000-0000-0000-0000-000000000000"

@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swedish electricity forecast</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --text: #191919;
+  --text-2: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.10);
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --good: #0aac23;
+  --critical: #dc3c3d;
+  --wash: rgba(11, 11, 11, 0.05);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --text: #efefef;
+    --text-2: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.10);
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --wash: rgba(255, 255, 255, 0.07);
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 56px; }
+h1 { font-size: 26px; line-height: 1.2; margin: 0 0 6px; font-weight: 650; }
+h2 { font-size: 16px; margin: 0 0 4px; font-weight: 650; }
+p { margin: 0; }
+a { color: inherit; }
+.lede { color: var(--text-2); max-width: 70ch; }
+.stamp { color: var(--text-2); font-size: 13px; margin-top: 6px; }
+.filters { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 16px; }
+.segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 2px; }
+.segmented button {
+  font: inherit; color: var(--text-2); background: none; border: 0; border-radius: 6px;
+  padding: 5px 14px; cursor: pointer;
+}
+.segmented button:hover { background: var(--wash); }
+.segmented button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
+.segmented button:focus-visible, svg:focus-visible, summary:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+.card + .card, .tiles + .card { margin-top: 12px; }
+.tiles .card { margin-top: 0; }
+.tile .label { color: var(--text-2); font-size: 13px; }
+.tile .value { font-size: 28px; font-weight: 650; line-height: 1.25; }
+.tile .value.small { font-size: 17px; line-height: 1.9; overflow-wrap: anywhere; }
+.tile .sub { color: var(--text-2); font-size: 13px; }
+.sub-title { color: var(--text-2); font-size: 13px; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 10px 0 2px; font-size: 13px; color: var(--text-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.key { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--series-1); border-radius: 2px; }
+.key.outcome { border-color: var(--series-2); }
+.key.band { height: 10px; border: 0; background: var(--series-1); opacity: 0.22; border-radius: 2px; }
+.chart { position: relative; margin-top: 4px; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { fill: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tip {
+  position: absolute; top: 0; left: 0; pointer-events: none; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12); white-space: nowrap; visibility: hidden; z-index: 2;
+}
+.tip .when { color: var(--text-2); margin-bottom: 4px; }
+.tip .row { display: flex; align-items: center; gap: 8px; }
+.tip .row strong { font-weight: 650; font-variant-numeric: tabular-nums; }
+.tip .row .name { color: var(--text-2); }
+.note { color: var(--text-2); font-size: 13px; margin-top: 8px; }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--text-2); font-size: 13px; width: fit-content; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; margin-top: 8px; }
+th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
+th { color: var(--text-2); font-weight: 500; font-size: 13px; }
+th:first-child, td:first-child { text-align: left; }
+tr:last-child td { border-bottom: 0; }
+.scroll { overflow-x: auto; }
+.checks, .events { list-style: none; margin: 10px 0 0; padding: 0; }
+.checks li, .events li { display: grid; grid-template-columns: 150px 1fr; gap: 12px; padding: 8px 0; border-top: 1px solid var(--grid); }
+.checks li:first-child, .events li:first-child { border-top: 0; }
+.status { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.status .mark { width: 18px; height: 18px; border-radius: 50%; display: inline-grid; place-items: center; color: #ffffff; font-size: 12px; line-height: 1; }
+.status.ok .mark { background: var(--good); }
+.status.alert .mark { background: var(--critical); }
+.status.waiting .mark { background: var(--axis); }
+.muted { color: var(--text-2); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin-top: 12px; }
+.two .card { margin-top: 0; }
+footer { color: var(--text-2); font-size: 13px; margin-top: 28px; max-width: 80ch; }
+footer p + p { margin-top: 6px; }
+@media (max-width: 560px) {
+  .checks li, .events li { grid-template-columns: 1fr; gap: 2px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>Swedish electricity forecast</h1>
+  <p class="lede">Day-ahead prices and consumption for Sweden's four bidding zones. A forecast with a 90 % interval is issued every morning before 12:00 Swedish time, then scored against the outcome. The scores below are never revised.</p>
+  <p class="stamp" id="stamp">Loading</p>
+
+  <div class="filters" role="group" aria-label="What to show">
+    <div class="segmented" id="pick-target"></div>
+    <div class="segmented" id="pick-zone"></div>
+  </div>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section class="card">
+    <h2 id="main-title">Forecast and outcome</h2>
+    <p class="sub-title" id="main-sub"></p>
+    <div class="legend">
+      <span><i class="key outcome"></i>Outcome</span>
+      <span><i class="key"></i>Forecast, median</span>
+      <span><i class="key band"></i>Forecast, 90 % interval</span>
+    </div>
+    <div class="chart" id="main-chart"></div>
+    <p class="note" id="main-note"></p>
+    <details>
+      <summary>Show the newest forecast as a table</summary>
+      <div class="scroll"><table id="main-table"></table></div>
+    </details>
+  </section>
+
+  <section class="card" id="daily-card" hidden>
+    <h2>Error per scored day</h2>
+    <p class="sub-title" id="daily-sub"></p>
+    <div class="legend">
+      <span><i class="key"></i>Forecast</span>
+      <span><i class="key outcome"></i>Naive forecast</span>
+    </div>
+    <div class="chart" id="daily-chart"></div>
+    <details>
+      <summary>Show as a table</summary>
+      <div class="scroll"><table id="daily-table"></table></div>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Backtest over the past year</h2>
+    <p class="sub-title" id="backtest-sub"></p>
+    <div class="scroll"><table id="backtest-table"></table></div>
+    <p class="note">The backtest replays the routine on past days: the model is refitted every week and each day is forecast with what was known that morning. It is a rehearsal, so it is kept apart from the live scores above.</p>
+  </section>
+
+  <div class="two">
+    <section class="card">
+      <h2>Drift checks</h2>
+      <p class="sub-title">Run every morning on the model in use.</p>
+      <ul class="checks" id="checks"></ul>
+    </section>
+    <section class="card">
+      <h2>Model log</h2>
+      <p class="sub-title">A new model shadows the one in use and replaces it only if it scores better on the same days.</p>
+      <ul class="events" id="events"></ul>
+    </section>
+  </div>
+
+  <footer>
+    <p>Data: day-ahead prices, consumption (total load) and the grid operator's load forecast from the ENTSO-E Transparency Platform, weather forecasts from Open-Meteo (CC BY 4.0).</p>
+    <p>The naive forecast is the same hour of the last known day for prices and the same hour one week earlier for consumption. The grid operator's forecast is Svenska kraftnät's own day-ahead forecast of the consumption, as published on ENTSO-E. Code and method: <a href="https://github.com/douglasf01/Swedish-Electricity-Forecast">github.com/douglasf01/Swedish-Electricity-Forecast</a>. The same numbers are served as JSON from <a href="/api/state">/api/state</a> and <a href="/api/forecast?target=price&zone=SE3">/api/forecast</a>.</p>
+  </footer>
+</main>
+
+<script type="module">
+const SVG = "http://www.w3.org/2000/svg"
+const ZONE = "Europe/Stockholm"
+const TARGET_NAMES = { price: "Price", consumption: "Consumption" }
+const view = { target: "price", zone: "SE3", state: null }
+
+const hourFormat = new Intl.DateTimeFormat("en-GB", { timeZone: ZONE, hour: "2-digit", hourCycle: "h23" })
+const dayFormat = new Intl.DateTimeFormat("en-GB", { timeZone: ZONE, day: "numeric", month: "short" })
+const whenFormat = new Intl.DateTimeFormat("en-GB", {
+  timeZone: ZONE, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+})
+
+function number(value, digits) {
+  if (value === null || value === undefined || Number.isNaN(value)) return "n/a"
+  return value.toLocaleString("en-GB", { minimumFractionDigits: digits, maximumFractionDigits: digits })
+}
+
+function percent(value) {
+  if (value === null || value === undefined) return "n/a"
+  return `${Math.round(value * 100)} %`
+}
+
+function digitsFor(target) {
+  return target === "price" ? 1 : 0
+}
+
+function node(tag, options, parent) {
+  const element = document.createElement(tag)
+  const { text, className, ...rest } = options || {}
+  if (text !== undefined) element.textContent = text
+  if (className) element.className = className
+  Object.entries(rest).forEach(([name, value]) => element.setAttribute(name, value))
+  if (parent) parent.appendChild(element)
+  return element
+}
+
+function svgNode(tag, attributes, parent) {
+  const element = document.createElementNS(SVG, tag)
+  Object.entries(attributes || {}).forEach(([name, value]) => element.setAttribute(name, value))
+  if (parent) parent.appendChild(element)
+  return element
+}
+
+function niceTicks(low, high, count) {
+  const span = high - low || 1
+  const raw = span / count
+  const power = Math.pow(10, Math.floor(Math.log10(raw)))
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * power).find((s) => s >= raw)
+  const first = Math.floor(low / step) * step
+  const ticks = []
+  let tick = first
+  while (tick <= high + step * 0.999) {
+    ticks.push(Number(tick.toFixed(10)))
+    tick += step
+  }
+  return ticks
+}
+
+// Splits a line where two points are further apart than `gap`, so missing days stay empty.
+function pathFor(points, x, y, gap) {
+  let path = ""
+  points.forEach((point, index) => {
+    const joined = index > 0 && point[0] - points[index - 1][0] <= gap
+    path += `${joined ? "L" : "M"}${x(point[0]).toFixed(1)},${y(point[1]).toFixed(1)}`
+  })
+  return path
+}
+
+function bandPath(points, x, y, gap) {
+  const runs = []
+  points.forEach((point, index) => {
+    if (index === 0 || point[0] - points[index - 1][0] > gap) runs.push([])
+    runs[runs.length - 1].push(point)
+  })
+  return runs.map((run) => {
+    const upper = run.map((p) => `${x(p[0]).toFixed(1)},${y(p[2]).toFixed(1)}`)
+    const lower = run.slice().reverse().map((p) => `${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`)
+    return `M${upper.join("L")}L${lower.join("L")}Z`
+  }).join("")
+}
+
+// A line chart with an optional band, a crosshair and a tooltip that lists every series.
+// lines: [{ name, color, points: [[x, y]] }], band: { points: [[x, low, high]] }.
+function lineChart(container, config) {
+  container.replaceChildren()
+  const { lines, band, gap, xTicks, xLabel, tipRows, tipTitle, digits, label } = config
+  const xs = [...new Set([...lines.flatMap((l) => l.points.map((p) => p[0])), ...(band ? band.points.map((p) => p[0]) : [])])].sort((a, b) => a - b)
+  if (xs.length < 2) {
+    node("p", { className: "note", text: "Nothing to draw yet." }, container)
+    return
+  }
+  const values = [...lines.flatMap((l) => l.points.map((p) => p[1])), ...(band ? band.points.flatMap((p) => [p[1], p[2]]) : [])]
+  const width = Math.max(320, container.clientWidth)
+  const height = Math.round(Math.min(360, Math.max(230, width * 0.36)))
+  const margin = { top: 10, right: 12, bottom: 28, left: 52 }
+  const ticks = niceTicks(Math.min(...values, config.includeZero ? 0 : Infinity), Math.max(...values), 5)
+  const yMin = ticks[0]
+  const yMax = ticks[ticks.length - 1]
+  const x = (value) => margin.left + ((value - xs[0]) / (xs[xs.length - 1] - xs[0])) * (width - margin.left - margin.right)
+  const y = (value) => height - margin.bottom - ((value - yMin) / (yMax - yMin)) * (height - margin.top - margin.bottom)
+
+  const svg = svgNode("svg", { viewBox: `0 0 ${width} ${height}`, role: "img", tabindex: "0", "aria-label": label }, container)
+  ticks.forEach((tick) => {
+    svgNode("line", { x1: margin.left, x2: width - margin.right, y1: y(tick), y2: y(tick), stroke: tick === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }, svg)
+    const text = svgNode("text", { x: margin.left - 8, y: y(tick) + 4, "text-anchor": "end" }, svg)
+    text.textContent = number(tick, tick % 1 === 0 ? 0 : 1)
+  })
+  let lastLabelEnd = -Infinity
+  xTicks.forEach((tick) => {
+    const position = x(tick)
+    if (position < margin.left - 1 || position > width - margin.right + 1) return
+    svgNode("line", { x1: position, x2: position, y1: height - margin.bottom, y2: height - margin.bottom + 4, stroke: "var(--axis)", "stroke-width": 1 }, svg)
+    if (position - 22 < lastLabelEnd) return
+    const text = svgNode("text", { x: position, y: height - 8, "text-anchor": "middle" }, svg)
+    text.textContent = xLabel(tick)
+    lastLabelEnd = position + 30
+  })
+  svgNode("line", { x1: margin.left, x2: width - margin.right, y1: height - margin.bottom, y2: height - margin.bottom, stroke: "var(--axis)", "stroke-width": 1 }, svg)
+
+  if (band) svgNode("path", { d: bandPath(band.points, x, y, gap), fill: "var(--series-1)", opacity: 0.14 }, svg)
+  lines.forEach((line) => {
+    svgNode("path", { d: pathFor(line.points, x, y, gap), fill: "none", stroke: line.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg)
+  })
+
+  const cross = svgNode("line", { y1: margin.top, y2: height - margin.bottom, stroke: "var(--text-2)", "stroke-width": 1, visibility: "hidden" }, svg)
+  const dots = lines.map((line) => svgNode("circle", { r: 4, fill: line.color, stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" }, svg))
+  const tip = node("div", { className: "tip", role: "status" }, container)
+  const lookups = lines.map((line) => new Map(line.points.map((p) => [p[0], p[1]])))
+  let current = -1
+
+  function show(index) {
+    current = Math.max(0, Math.min(xs.length - 1, index))
+    const at = xs[current]
+    cross.setAttribute("x1", x(at))
+    cross.setAttribute("x2", x(at))
+    cross.setAttribute("visibility", "visible")
+    dots.forEach((dot, i) => {
+      const value = lookups[i].get(at)
+      dot.setAttribute("visibility", value === undefined ? "hidden" : "visible")
+      if (value !== undefined) {
+        dot.setAttribute("cx", x(at))
+        dot.setAttribute("cy", y(value))
+      }
+    })
+    tip.replaceChildren()
+    node("div", { className: "when", text: tipTitle(at) }, tip)
+    tipRows(at).forEach((row) => {
+      const line = node("div", { className: "row" }, tip)
+      const key = node("i", { className: `key ${row.key || ""}` }, line)
+      if (row.key === "none") key.style.visibility = "hidden"
+      node("strong", { text: row.value }, line)
+      node("span", { className: "name", text: row.name }, line)
+    })
+    tip.style.visibility = "visible"
+    const scale = container.clientWidth / width
+    const left = x(at) * scale
+    const flip = left + tip.offsetWidth + 16 > container.clientWidth
+    tip.style.transform = `translate(${flip ? left - tip.offsetWidth - 12 : left + 12}px, ${margin.top}px)`
+  }
+
+  function hide() {
+    current = -1
+    cross.setAttribute("visibility", "hidden")
+    dots.forEach((dot) => dot.setAttribute("visibility", "hidden"))
+    tip.style.visibility = "hidden"
+  }
+
+  function nearest(clientX) {
+    const box = svg.getBoundingClientRect()
+    const wanted = xs[0] + ((clientX - box.left) / box.width * width - margin.left) / (width - margin.left - margin.right) * (xs[xs.length - 1] - xs[0])
+    let best = 0
+    xs.forEach((value, index) => {
+      if (Math.abs(value - wanted) < Math.abs(xs[best] - wanted)) best = index
+    })
+    return best
+  }
+
+  svg.addEventListener("pointermove", (event) => show(nearest(event.clientX)))
+  svg.addEventListener("pointerleave", hide)
+  svg.addEventListener("focus", () => show(current < 0 ? xs.length - 1 : current))
+  svg.addEventListener("blur", hide)
+  svg.addEventListener("keydown", (event) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
+    if (!step) return
+    event.preventDefault()
+    show((current < 0 ? xs.length - 1 : current) + step)
+  })
+}
+
+function tile(parent, label, value, sub, small) {
+  const box = node("div", { className: "card tile" }, parent)
+  node("div", { className: "label", text: label }, box)
+  node("div", { className: small ? "value small" : "value", text: value }, box)
+  node("div", { className: "sub", text: sub }, box)
+}
+
+function row(table, cells, header) {
+  const line = node("tr", {}, table)
+  cells.forEach((cell) => node(header ? "th" : "td", { text: cell }, line))
+}
+
+function renderTiles(entry, zone, target) {
+  const tiles = document.getElementById("tiles")
+  tiles.replaceChildren()
+  const record = entry.record
+  const own = record.zones[zone]
+  const unit = entry.unit
+  const digits = digitsFor(target)
+  if (!own) {
+    tile(tiles, "Days scored", "0", "The first score comes when the first on-time forecast meets its outcome.")
+    tile(tiles, "Error against the naive forecast", "n/a", "No scores yet")
+    tile(tiles, "Outcomes inside the 90 % interval", "n/a", "No scores yet")
+  } else {
+    const better = own.skill >= 0
+    tile(tiles, "Days scored", String(record.days), `${record.first_day} to ${record.last_day}`)
+    tile(tiles, "Error against the naive forecast", `${Math.abs(Math.round(own.skill * 100))} % ${better ? "lower" : "higher"}`, `Mean error ${number(own.mae, digits)} against ${number(own.mae_naive, digits)} ${unit}`)
+    tile(tiles, "Outcomes inside the 90 % interval", percent(own.covered), `Mean width ${number(own.width, digits)} ${unit}`)
+  }
+  const champion = entry.champion
+  const shadow = entry.challenger
+    ? `Challenger ${entry.challenger.id}, compared on ${entry.shadow ? entry.shadow.days : 0} days`
+    : "No challenger in shadow"
+  tile(tiles, "Model in use", champion ? champion.id : "none", champion ? `Trained through ${champion.trained_through}. ${shadow}.` : "", true)
+}
+
+function renderMain(entry, zone, target) {
+  const data = entry.zones[zone]
+  const unit = entry.unit
+  const digits = digitsFor(target)
+  const outcome = data.actual.map(([ts, value]) => [Date.parse(ts), value])
+  const forecast = data.forecast.map((r) => ({ at: Date.parse(r[0]), low: r[1], mid: r[2], high: r[3], late: r[5], day: r[6] }))
+  const first = forecast.length ? Math.min(forecast[0].at, outcome.length ? outcome[0][0] : Infinity) : (outcome.length ? outcome[0][0] : 0)
+  const byTime = new Map(forecast.map((f) => [f.at, f]))
+  const outcomeAt = new Map(outcome)
+  const hours = [...new Set([...outcome.map((p) => p[0]), ...forecast.map((f) => f.at)])].sort((a, b) => a - b)
+  // Every midnight in the span gets a label, also in the days where outcomes are still missing.
+  const span = hours.length ? (hours[hours.length - 1] - hours[0]) / 3600000 + 1 : 0
+  const midnights = Array.from({ length: span }, (_, i) => hours[0] + i * 3600000)
+    .filter((at) => hourFormat.format(new Date(at)) === "00")
+
+  document.getElementById("main-title").textContent = `${TARGET_NAMES[target]} in ${zone}, forecast and outcome`
+  document.getElementById("main-sub").textContent = `${unit}, per hour, Swedish time`
+  lineChart(document.getElementById("main-chart"), {
+    label: `${TARGET_NAMES[target]} in ${zone}: hourly outcome and forecast with its 90 % interval. The same numbers are in the table below.`,
+    lines: [
+      { name: "Outcome", color: "var(--series-2)", points: outcome.filter((p) => p[0] >= first) },
+      { name: "Forecast, median", color: "var(--series-1)", points: forecast.map((f) => [f.at, f.mid]) },
+    ],
+    band: { points: forecast.map((f) => [f.at, f.low, f.high]) },
+    gap: 1.5 * 3600 * 1000,
+    includeZero: target === "price",
+    xTicks: midnights,
+    xLabel: (at) => dayFormat.format(new Date(at)),
+    tipTitle: (at) => whenFormat.format(new Date(at)),
+    tipRows: (at) => {
+      const f = byTime.get(at)
+      const actual = outcomeAt.get(at)
+      const rows = []
+      if (actual !== undefined) rows.push({ key: "outcome", value: number(actual, digits), name: `Outcome, ${unit}` })
+      if (f) {
+        rows.push({ key: "", value: number(f.mid, digits), name: "Forecast, median" })
+        rows.push({ key: "band", value: `${number(f.low, digits)} to ${number(f.high, digits)}`, name: "90 % interval" })
+        if (f.late) rows.push({ key: "none", value: "Late", name: "issued after 12:00, not scored" })
+      }
+      return rows
+    },
+  })
+
+  const note = document.getElementById("main-note")
+  const table = document.getElementById("main-table")
+  table.replaceChildren()
+  if (!forecast.length) {
+    note.textContent = "No forecast has been issued for this zone yet."
+    return
+  }
+  const newestDay = forecast[forecast.length - 1].day
+  const newest = forecast.filter((f) => f.day === newestDay)
+  const late = newest.some((f) => f.late)
+  note.textContent = late
+    ? `The forecast for ${newestDay} was issued after 12:00 the day before, which is too late to count. It is shown but will not be scored.`
+    : `The newest forecast is for ${newestDay}, issued before 12:00 the day before.`
+  if (entry.outcome_delay_days) {
+    const delay = entry.outcome_delay_days === 1 ? "the morning" : `${entry.outcome_delay_days} days`
+    note.textContent += ` Outcomes appear ${delay} after delivery, once the whole day has been published.`
+  }
+  row(table, ["Hour", "Low", "Median", "High", "Outcome"], true)
+  newest.forEach((f) => {
+    const actual = outcomeAt.get(f.at)
+    row(table, [whenFormat.format(new Date(f.at)), number(f.low, digits), number(f.mid, digits), number(f.high, digits), actual === undefined ? "" : number(actual, digits)])
+  })
+}
+
+function renderDaily(entry, target) {
+  const card = document.getElementById("daily-card")
+  const daily = entry.record.daily
+  card.hidden = daily.length < 2
+  if (card.hidden) return
+  const digits = digitsFor(target)
+  const points = daily.map((d) => ({ at: Date.parse(`${d.date}T12:00:00Z`), ...d }))
+  const byTime = new Map(points.map((p) => [p.at, p]))
+  document.getElementById("daily-sub").textContent = `Mean absolute error in ${entry.unit}, averaged over the four zones`
+  lineChart(document.getElementById("daily-chart"), {
+    label: "Mean absolute error per scored day for the forecast and the naive forecast. The same numbers are in the table below.",
+    lines: [
+      { name: "Naive forecast", color: "var(--series-2)", points: points.map((p) => [p.at, p.mae_naive]) },
+      { name: "Forecast", color: "var(--series-1)", points: points.map((p) => [p.at, p.mae]) },
+    ],
+    gap: Infinity,
+    includeZero: true,
+    xTicks: points.map((p) => p.at),
+    xLabel: (at) => dayFormat.format(new Date(at)),
+    tipTitle: (at) => byTime.get(at).date,
+    tipRows: (at) => {
+      const p = byTime.get(at)
+      return [
+        { key: "", value: number(p.mae, digits), name: "Forecast" },
+        { key: "outcome", value: number(p.mae_naive, digits), name: "Naive forecast" },
+        { key: "none", value: percent(p.covered), name: "inside the interval" },
+      ]
+    },
+  })
+  const table = document.getElementById("daily-table")
+  table.replaceChildren()
+  row(table, ["Day", "Forecast", "Naive forecast", "Inside the interval"], true)
+  daily.forEach((d) => row(table, [d.date, number(d.mae, digits), number(d.mae_naive, digits), percent(d.covered)]))
+}
+
+function renderBacktest(entry, target) {
+  const table = document.getElementById("backtest-table")
+  const sub = document.getElementById("backtest-sub")
+  table.replaceChildren()
+  const backtest = entry.backtest
+  if (!backtest) {
+    sub.textContent = "No backtest has been stored."
+    return
+  }
+  const digits = digitsFor(target)
+  sub.textContent = `${backtest.first_day} to ${backtest.last_day}, mean absolute error in ${backtest.unit}`
+  // The grid operator publishes its own forecast of the consumption, which is a second forecast to beat.
+  const operator = backtest.operator
+  const head = ["Zone", "Forecast", "Naive forecast", "Error against naive", "Inside the 90 % interval", "Interval width"]
+  if (operator) head.splice(3, 0, "Grid operator's forecast")
+  row(table, head, true)
+  const lines = [...Object.entries(backtest.zones), ["All zones", backtest.all]]
+  lines.forEach(([name, s]) => {
+    const cells = [name, number(s.mae, digits), number(s.mae_naive, digits), `${Math.abs(Math.round(s.skill * 100))} % ${s.skill >= 0 ? "lower" : "higher"}`, percent(s.covered), number(s.width, digits)]
+    if (operator) {
+      const own = name === "All zones" ? operator.all : operator.zones[name]
+      cells.splice(3, 0, number(own.mae_operator, digits))
+    }
+    row(table, cells)
+  })
+}
+
+const STATUS = { ok: ["OK", "✓"], alert: ["Alert", "!"], waiting: ["Waiting", "·"] }
+
+function renderChecks(entry) {
+  const list = document.getElementById("checks")
+  list.replaceChildren()
+  entry.checks.forEach((check) => {
+    const item = node("li", {}, list)
+    const head = node("div", {}, item)
+    const [word, mark] = STATUS[check.status]
+    const status = node("span", { className: `status ${check.status}` }, head)
+    node("span", { className: "mark", text: mark, "aria-hidden": "true" }, status)
+    node("span", { text: word }, status)
+    node("div", { className: "muted", text: check.name }, head)
+    node("div", { text: check.text }, item)
+  })
+  if (!entry.checks.length) node("li", { className: "muted", text: "No checks have run yet." }, list)
+}
+
+function eventText(event) {
+  if (event.kind === "trained") return `Trained ${event.model} as ${event.role}, on data through ${event.trained_through}.`
+  if (event.kind === "promoted") return `${event.challenger} replaced ${event.champion}: loss ${event.pinball_challenger} against ${event.pinball_champion} over ${event.days} days.`
+  if (event.kind === "rejected") return `${event.challenger} did not beat ${event.champion}: loss ${event.pinball_challenger} against ${event.pinball_champion} over ${event.days} days.`
+  if (event.kind === "alert") return `Alert, ${event.check}: ${event.text}`
+  return event.kind
+}
+
+function renderEvents(state, target) {
+  const list = document.getElementById("events")
+  list.replaceChildren()
+  const events = state.events.filter((event) => event.target === target).slice(0, 12)
+  events.forEach((event) => {
+    const item = node("li", {}, list)
+    node("div", { className: "muted", text: whenFormat.format(new Date(event.at)) }, item)
+    node("div", { text: eventText(event) }, item)
+  })
+  if (!events.length) node("li", { className: "muted", text: "Nothing logged yet." }, list)
+}
+
+function picker(id, options, current, choose) {
+  const box = document.getElementById(id)
+  box.replaceChildren()
+  options.forEach(([value, label]) => {
+    const button = node("button", { type: "button", text: label, "aria-pressed": String(value === current) }, box)
+    button.addEventListener("click", () => choose(value))
+  })
+}
+
+function render() {
+  const state = view.state
+  const entry = state.targets[view.target]
+  history.replaceState(null, "", `?target=${view.target}&zone=${view.zone}`)
+  picker("pick-target", Object.keys(state.targets).map((t) => [t, TARGET_NAMES[t]]), view.target, (value) => {
+    view.target = value
+    render()
+  })
+  picker("pick-zone", state.zones.map((z) => [z, z]), view.zone, (value) => {
+    view.zone = value
+    render()
+  })
+  document.getElementById("stamp").textContent = `Updated ${whenFormat.format(new Date(state.generated_at))}, Swedish time`
+  renderTiles(entry, view.zone, view.target)
+  renderMain(entry, view.zone, view.target)
+  renderDaily(entry, view.target)
+  renderBacktest(entry, view.target)
+  renderChecks(entry)
+  renderEvents(state, view.target)
+}
+
+async function load() {
+  const response = await fetch("/api/state")
+  if (!response.ok) {
+    document.getElementById("stamp").textContent = "No forecast has been published yet."
+    return
+  }
+  view.state = await response.json()
+  // A link can open the page on a chosen target and zone.
+  const asked = new URLSearchParams(location.search)
+  if (asked.get("target") in view.state.targets) view.target = asked.get("target")
+  if (view.state.zones.includes(asked.get("zone"))) view.zone = asked.get("zone")
+  render()
+}
+
+let resizeTimer = 0
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer)
+  resizeTimer = setTimeout(() => view.state && render(), 150)
+})
+load()
+</script>
+</body>
+</html>

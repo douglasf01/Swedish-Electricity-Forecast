@@ -1,0 +1,383 @@
+{
+  "weeks": 52,
+  "run_on": "2026-12-29",
+  "targets": {
+    "price": {
+      "unit": "EUR/MWh",
+      "first_day": "2025-12-30",
+      "last_day": "2026-12-28",
+      "all": {
+        "hours": 34944,
+        "mae": 20.5342,
+        "mae_naive": 31.6065,
+        "skill": 0.3503,
+        "pinball": 5.531,
+        "covered": 0.8907,
+        "width": 87.4861
+      },
+      "zones": {
+        "SE1": {
+          "hours": 8736,
+          "mae": 16.2037,
+          "mae_naive": 25.7735,
+          "skill": 0.3712,
+          "pinball": 4.393,
+          "covered": 0.886,
+          "width": 62.125
+        },
+        "SE2": {
+          "hours": 8736,
+          "mae": 17.1138,
+          "mae_naive": 27.2122,
+          "skill": 0.371,
+          "pinball": 4.7019,
+          "covered": 0.8903,
+          "width": 66.29
+        },
+        "SE3": {
+          "hours": 8736,
+          "mae": 20.8314,
+          "mae_naive": 32.9922,
+          "skill": 0.3685,
+          "pinball": 5.4727,
+          "covered": 0.89,
+          "width": 92.0525
+        },
+        "SE4": {
+          "hours": 8736,
+          "mae": 27.9879,
+          "mae_naive": 40.448,
+          "skill": 0.308,
+          "pinball": 7.5562,
+          "covered": 0.8963,
+          "width": 129.477
+        }
+      },
+      "months": {
+        "2025-12": {
+          "hours": 192,
+          "mae": 25.1835,
+          "mae_naive": 36.1124,
+          "skill": 0.3026,
+          "pinball": 6.4293,
+          "covered": 0.8542,
+          "width": 73.2371
+        },
+        "2026-01": {
+          "hours": 2976,
+          "mae": 19.5767,
+          "mae_naive": 28.4619,
+          "skill": 0.3122,
+          "pinball": 5.5495,
+          "covered": 0.9217,
+          "width": 112.0738
+        },
+        "2026-02": {
+          "hours": 2688,
+          "mae": 20.2607,
+          "mae_naive": 29.0962,
+          "skill": 0.3037,
+          "pinball": 5.6685,
+          "covered": 0.7984,
+          "width": 68.5955
+        },
+        "2026-03": {
+          "hours": 2972,
+          "mae": 14.4202,
+          "mae_naive": 23.4701,
+          "skill": 0.3856,
+          "pinball": 3.7363,
+          "covered": 0.888,
+          "width": 57.3853
+        },
+        "2026-04": {
+          "hours": 2880,
+          "mae": 13.992,
+          "mae_naive": 22.502,
+          "skill": 0.3782,
+          "pinball": 3.6306,
+          "covered": 0.9031,
+          "width": 61.5993
+        },
+        "2026-05": {
+          "hours": 2976,
+          "mae": 18.5867,
+          "mae_naive": 26.2196,
+          "skill": 0.2911,
+          "pinball": 4.8269,
+          "covered": 0.9042,
+          "width": 81.9267
+        },
+        "2026-06": {
+          "hours": 2880,
+          "mae": 19.4205,
+          "mae_naive": 30.9617,
+          "skill": 0.3728,
+          "pinball": 5.1436,
+          "covered": 0.8854,
+          "width": 83.8389
+        },
+        "2026-07": {
+          "hours": 2976,
+          "mae": 12.2469,
+          "mae_naive": 18.4568,
+          "skill": 0.3365,
+          "pinball": 3.1603,
+          "covered": 0.9271,
+          "width": 56.4996
+        },
+        "2026-08": {
+          "hours": 2976,
+          "mae": 19.286,
+          "mae_naive": 30.0055,
+          "skill": 0.3573,
+          "pinball": 5.3246,
+          "covered": 0.8491,
+          "width": 66.4556
+        },
+        "2026-09": {
+          "hours": 2880,
+          "mae": 25.2192,
+          "mae_naive": 42.8809,
+          "skill": 0.4119,
+          "pinball": 6.6933,
+          "covered": 0.9031,
+          "width": 107.7126
+        },
+        "2026-10": {
+          "hours": 2980,
+          "mae": 24.2817,
+          "mae_naive": 36.4744,
+          "skill": 0.3335,
+          "pinball": 6.4883,
+          "covered": 0.9074,
+          "width": 103.8995
+        },
+        "2026-11": {
+          "hours": 2880,
+          "mae": 31.5731,
+          "mae_naive": 47.3343,
+          "skill": 0.333,
+          "pinball": 8.7379,
+          "covered": 0.9076,
+          "width": 141.7443
+        },
+        "2026-12": {
+          "hours": 2688,
+          "mae": 28.2101,
+          "mae_naive": 44.6929,
+          "skill": 0.3688,
+          "pinball": 7.6339,
+          "covered": 0.8869,
+          "width": 110.841
+        }
+      },
+      "mae_naive_week": 42.1489
+    },
+    "consumption": {
+      "unit": "MWh/h",
+      "first_day": "2025-12-30",
+      "last_day": "2026-12-28",
+      "all": {
+        "hours": 34944,
+        "mae": 180.2563,
+        "mae_naive": 350.767,
+        "skill": 0.4861,
+        "pinball": 48.5367,
+        "covered": 0.8972,
+        "width": 778.8893
+      },
+      "zones": {
+        "SE1": {
+          "hours": 8736,
+          "mae": 131.0315,
+          "mae_naive": 195.6283,
+          "skill": 0.3302,
+          "pinball": 35.6764,
+          "covered": 0.8965,
+          "width": 549.1377
+        },
+        "SE2": {
+          "hours": 8736,
+          "mae": 214.7195,
+          "mae_naive": 317.8885,
+          "skill": 0.3245,
+          "pinball": 59.1217,
+          "covered": 0.8972,
+          "width": 922.8235
+        },
+        "SE3": {
+          "hours": 8736,
+          "mae": 252.1538,
+          "mae_naive": 653.2964,
+          "skill": 0.614,
+          "pinball": 66.3831,
+          "covered": 0.8894,
+          "width": 1081.9006
+        },
+        "SE4": {
+          "hours": 8736,
+          "mae": 123.1203,
+          "mae_naive": 236.2547,
+          "skill": 0.4789,
+          "pinball": 32.9658,
+          "covered": 0.9056,
+          "width": 561.6953
+        }
+      },
+      "months": {
+        "2025-12": {
+          "hours": 192,
+          "mae": 239.8617,
+          "mae_naive": 386.0586,
+          "skill": 0.3787,
+          "pinball": 65.542,
+          "covered": 0.9479,
+          "width": 1423.9413
+        },
+        "2026-01": {
+          "hours": 2976,
+          "mae": 220.3316,
+          "mae_naive": 544.0863,
+          "skill": 0.595,
+          "pinball": 58.1424,
+          "covered": 0.9231,
+          "width": 1071.5119
+        },
+        "2026-02": {
+          "hours": 2688,
+          "mae": 193.3503,
+          "mae_naive": 435.7247,
+          "skill": 0.5563,
+          "pinball": 51.6761,
+          "covered": 0.8988,
+          "width": 910.884
+        },
+        "2026-03": {
+          "hours": 2972,
+          "mae": 260.9245,
+          "mae_naive": 434.4654,
+          "skill": 0.3994,
+          "pinball": 81.1799,
+          "covered": 0.8513,
+          "width": 818.9239
+        },
+        "2026-04": {
+          "hours": 2880,
+          "mae": 175.7623,
+          "mae_naive": 375.6505,
+          "skill": 0.5321,
+          "pinball": 48.1227,
+          "covered": 0.9243,
+          "width": 927.811
+        },
+        "2026-05": {
+          "hours": 2976,
+          "mae": 162.8155,
+          "mae_naive": 320.3858,
+          "skill": 0.4918,
+          "pinball": 43.1827,
+          "covered": 0.8851,
+          "width": 682.9418
+        },
+        "2026-06": {
+          "hours": 2880,
+          "mae": 146.1164,
+          "mae_naive": 260.9765,
+          "skill": 0.4401,
+          "pinball": 38.142,
+          "covered": 0.9108,
+          "width": 664.6677
+        },
+        "2026-07": {
+          "hours": 2976,
+          "mae": 159.6843,
+          "mae_naive": 225.4985,
+          "skill": 0.2919,
+          "pinball": 41.8134,
+          "covered": 0.8841,
+          "width": 653.4421
+        },
+        "2026-08": {
+          "hours": 2976,
+          "mae": 148.9951,
+          "mae_naive": 229.9357,
+          "skill": 0.352,
+          "pinball": 38.8227,
+          "covered": 0.9103,
+          "width": 672.3141
+        },
+        "2026-09": {
+          "hours": 2880,
+          "mae": 133.1724,
+          "mae_naive": 183.4505,
+          "skill": 0.2741,
+          "pinball": 35.0655,
+          "covered": 0.9153,
+          "width": 641.7447
+        },
+        "2026-10": {
+          "hours": 2980,
+          "mae": 164.7178,
+          "mae_naive": 285.8292,
+          "skill": 0.4237,
+          "pinball": 42.9924,
+          "covered": 0.8866,
+          "width": 657.6124
+        },
+        "2026-11": {
+          "hours": 2880,
+          "mae": 192.4111,
+          "mae_naive": 372.5725,
+          "skill": 0.4836,
+          "pinball": 49.6467,
+          "covered": 0.883,
+          "width": 763.079
+        },
+        "2026-12": {
+          "hours": 2688,
+          "mae": 202.0847,
+          "mae_naive": 560.2582,
+          "skill": 0.6393,
+          "pinball": 52.5537,
+          "covered": 0.8914,
+          "width": 856.8427
+        }
+      },
+      "operator": {
+        "all": {
+          "hours": 34944,
+          "mae": 180.2563,
+          "mae_operator": 207.0373,
+          "skill": 0.1294
+        },
+        "zones": {
+          "SE1": {
+            "hours": 8736,
+            "mae": 131.0315,
+            "mae_operator": 131.4212,
+            "skill": 0.003
+          },
+          "SE2": {
+            "hours": 8736,
+            "mae": 214.7195,
+            "mae_operator": 252.6307,
+            "skill": 0.1501
+          },
+          "SE3": {
+            "hours": 8736,
+            "mae": 252.1538,
+            "mae_operator": 273.2026,
+            "skill": 0.077
+          },
+          "SE4": {
+            "hours": 8736,
+            "mae": 123.1203,
+            "mae_operator": 170.8946,
+            "skill": 0.2796
+          }
+        }
+      }
+    }
+  }
+}

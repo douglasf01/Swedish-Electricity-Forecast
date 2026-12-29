@@ -1,0 +1,121 @@
+locals {
+  storage_env = {
+    STORAGE                   = "azure"
+    AZURE_STORAGE_ACCOUNT_URL = azurerm_storage_account.state.primary_blob_endpoint
+    AZURE_STORAGE_CONTAINER   = azurerm_storage_container.state.name
+  }
+}
+
+# The web service. It only serves the page and state.json, so the smallest size is enough.
+resource "azurerm_container_app" "api" {
+  name                         = "${var.name}-api"
+  resource_group_name          = azurerm_resource_group.main.name
+  container_app_environment_id = azurerm_container_app_environment.main.id
+  revision_mode                = "Single"
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.api.id]
+  }
+
+  ingress {
+    external_enabled = true
+    target_port      = 8080
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+
+  template {
+    min_replicas = var.api_min_replicas
+    max_replicas = 1
+
+    container {
+      name   = "api"
+      image  = var.image
+      cpu    = 0.25
+      memory = "0.5Gi"
+
+      dynamic "env" {
+        for_each = merge(local.storage_env, {
+          AZURE_CLIENT_ID = azurerm_user_assigned_identity.api.client_id
+        })
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
+      liveness_probe {
+        transport = "HTTP"
+        port      = 8080
+        path      = "/"
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
+  }
+
+  depends_on = [azurerm_role_assignment.api_reads_state]
+}
+
+# The daily job: fetch, score, check, retrain, forecast, publish.
+resource "azurerm_container_app_job" "job" {
+  name                         = "${var.name}-job"
+  resource_group_name          = azurerm_resource_group.main.name
+  location                     = azurerm_resource_group.main.location
+  container_app_environment_id = azurerm_container_app_environment.main.id
+  replica_timeout_in_seconds   = 3600
+  replica_retry_limit          = 1
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.job.id]
+  }
+
+  schedule_trigger_config {
+    cron_expression          = var.job_schedule
+    parallelism              = 1
+    replica_completion_count = 1
+  }
+
+  # The one secret in the project. Only the job gets it, since the web service fetches nothing.
+  secret {
+    name  = "entsoe-token"
+    value = var.entsoe_token
+  }
+
+  template {
+    container {
+      name    = "job"
+      image   = var.image
+      command = ["python", "-m", "elforecast.job"]
+      cpu     = 1.0
+      memory  = "2Gi"
+
+      dynamic "env" {
+        for_each = merge(local.storage_env, {
+          AZURE_CLIENT_ID = azurerm_user_assigned_identity.job.client_id
+        })
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
+      env {
+        name        = "ENTSO"
+        secret_name = "entsoe-token"
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
+  }
+
+  depends_on = [azurerm_role_assignment.job_writes_state]
+}
