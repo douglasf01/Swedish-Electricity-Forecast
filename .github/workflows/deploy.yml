@@ -1,10 +1,13 @@
 # On every change to main: test, build the image and publish it to GitHub's container registry.
-# If the Azure variables are set, roll the new image out as well.
+# If the Google Cloud or the Azure variables are set, roll the new image out there as well.
 #
-# The rollout needs four repository variables (Settings > Secrets and variables > Actions >
-# Variables), taken from `terraform output`:
+# The rollout to Google Cloud needs three repository variables (Settings > Secrets and
+# variables > Actions > Variables), taken from `terraform output` in infra/gcp:
+#   GCP_PROJECT, GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_SERVICE_ACCOUNT
+#
+# The rollout to Azure needs four repository variables, taken from `terraform output` in infra:
 #   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP
-# No secret is stored: the job proves its identity to Azure with a short-lived GitHub token.
+# No secret is stored: the job proves its identity to the cloud with a short-lived GitHub token.
 name: deploy
 on:
   push:
@@ -36,7 +39,41 @@ jobs:
           docker push --all-tags "$NAME"
           echo "image=$NAME:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
-  deploy:
+  google-cloud:
+    needs: image
+    if: vars.GCP_PROJECT != ''
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      packages: read
+    env:
+      REGION: europe-north1
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+
+      # Cloud Run cannot pull from GitHub's registry, so the image that was just tested and
+      # built is copied to the project's own repository.
+      - name: Copy the image
+        run: |
+          IMAGE="$REGION-docker.pkg.dev/${{ vars.GCP_PROJECT }}/elforecast/app:$GITHUB_SHA"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker pull "${{ needs.image.outputs.image }}"
+          docker tag "${{ needs.image.outputs.image }}" "$IMAGE"
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Roll out
+        run: |
+          gcloud run jobs update elforecast-job --region "$REGION" --image "$IMAGE"
+          gcloud run deploy elforecast-api --region "$REGION" --image "$IMAGE"
+
+  azure:
     needs: image
     if: vars.AZURE_CLIENT_ID != ''
     runs-on: ubuntu-latest

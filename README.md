@@ -8,7 +8,8 @@ naive forecast, and the score is stored once and never revised.
 A new model is trained about once a week. It first runs in the shadow of the model in use and
 replaces it only if it scored better on the same days.
 
-Live page: to be added after the first deployment.
+Live page: https://elforecast-api-bgfm7xmzdq-lz.a.run.app (on Google Cloud since 30 December
+2026, with the daily job at 10:15 Swedish time).
 
 ## How it works
 
@@ -210,7 +211,8 @@ These were one-off runs. The inputs that were left out are not fetched by the co
 | The published state | `elforecast/publish.py` |
 | Walk-forward backtest | `elforecast/backtest.py` |
 | API and web page | `elforecast/app.py`, `elforecast/static/` |
-| Blob Storage adapter, the only cloud import | `elforecast/cloud/` |
+| Cloud Storage and Blob Storage adapters, the only cloud imports | `elforecast/cloud/` |
+| Terraform for Google Cloud | `infra/gcp/` |
 | Terraform for Azure | `infra/` |
 
 ## Run it locally
@@ -235,7 +237,50 @@ uv run python -m elforecast.backtest --weeks 52   # about 20 minutes on six core
 The first run of the job loads the history from March 2024, which takes some minutes. Run the job before 12:00 Swedish time if the forecast should count. All
 settings are in `elforecast/config.py`.
 
+## Deploy to Google Cloud
+
+This is where the live page runs. `infra/gcp/` defines everything in Terraform: a Cloud Run job
+that Cloud Scheduler starts every morning at 10:15 Swedish time, a Cloud Run service for the
+web page that scales to zero, a Cloud Storage bucket for the database, the models and
+`state.json`, and an image repository.
+
+- **No keys for Google Cloud.** The job, the web service and the scheduler each run as their
+  own service account. The job may read and write the state bucket. The web service may read
+  `state.json` and nothing else in it. The scheduler may only start the job. GitHub Actions
+  deploys through workload identity federation that trusts only the main branch of this
+  repository, and the deployer's rights end at this project's image repository, service and job.
+- **One secret.** The ENTSO-E token is in Secret Manager and only the job can read it.
+  Terraform creates the secret empty and the value is added by hand, so the token never enters
+  the Terraform state.
+- **Safe overlap.** The job uploads the database only if it is still the version that was
+  downloaded, so two overlapping runs cannot silently overwrite each other. This was checked
+  against the real bucket: the run that lost the race was refused.
+- **A way back.** The bucket keeps replaced versions of the database for two weeks.
+
+```bash
+cd infra/gcp
+cp terraform.tfvars.example terraform.tfvars     # fill in the two values
+terraform init
+terraform apply -target=google_secret_manager_secret.entsoe_token
+printf '%s' "$ENTSO" | gcloud secrets versions add elforecast-entsoe-token --data-file=-
+terraform apply
+cd ../..
+scripts/deploy-gcp.sh your-project-id            # build, push and roll out the image
+```
+
+The job needs the token to exist before it can be created, hence the two steps. To let every
+push to `main` roll out by itself, copy `GCP_PROJECT`, `GCP_WORKLOAD_IDENTITY_PROVIDER` and
+`GCP_SERVICE_ACCOUNT` from `terraform output` into the repository variables. That rollout
+from GitHub has not been run yet. The first deployment was made with the script.
+
+To use the bucket from a local run, set `STORAGE=gcs`, `GCS_BUCKET` and `GOOGLE_CLOUD_PROJECT`
+and log in with `gcloud auth application-default login`.
+
 ## Deploy to Azure
+
+The same system is also defined for Azure. This setup has not been applied, and the Blob
+Storage adapter has not been run against Azure itself.
+
 
 `infra/` defines everything in Terraform: a Container Apps job on a daily schedule, a
 Container App for the web service that scales to zero, a Blob Storage container for the
@@ -283,8 +328,8 @@ to `main` is tested and rolled out.
   plainly faulty hours (75 in SE1 and 188 in SE2 since April 2023, none in SE3). Nothing is
   filtered out.
 - Whether the load forecast is really out by 10:00 every day has not been observed, only
-  that the rule says so and that it was out at 14:40 on one day. The job runs at 10:15 in
-  winter. If the forecast is late, the consumption forecast is issued without it and the
+  that the rule says so and that it was out at 14:40 on one day. The job runs at 10:15
+  Swedish time. If the forecast is late, the consumption forecast is issued without it and the
   page shows an alert.
 - The stored load forecast is what ENTSO-E holds today. If the grid operator revised a
   forecast after the bids closed, the backtest has used the revised one.

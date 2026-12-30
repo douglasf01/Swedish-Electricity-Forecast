@@ -74,8 +74,10 @@ def _env(name: str, default: str) -> str:
 @dataclass(frozen=True)
 class Settings:
     data_dir: Path = field(default_factory=lambda: Path(_env("DATA_DIR", "data")))
-    # "local" keeps everything in data_dir. "azure" also copies it to and from Blob Storage.
+    # "local" keeps everything in data_dir. "gcs" also copies it to and from a Cloud Storage
+    # bucket on Google Cloud, and "azure" to and from Blob Storage.
     storage: str = field(default_factory=lambda: _env("STORAGE", "local"))
+    gcs_bucket: str = field(default_factory=lambda: _env("GCS_BUCKET", ""))
     azure_account_url: str = field(default_factory=lambda: _env("AZURE_STORAGE_ACCOUNT_URL", ""))
     azure_container: str = field(default_factory=lambda: _env("AZURE_STORAGE_CONTAINER", "state"))
 

@@ -1,8 +1,9 @@
 """Where the database, the models and the published state live between runs.
 
-Locally that is just the data directory. On Azure the job copies the files down from Blob
-Storage, works on them and copies them back, and the web service reads only state.json.
-Access is by managed identity, so there is no key or connection string anywhere.
+Locally that is just the data directory. In the cloud the job copies the files down from a
+bucket (Cloud Storage on Google Cloud, Blob Storage on Azure), works on them and copies them
+back, and the web service reads only state.json. Access is by the identity the job or the
+service runs as, so there is no key or connection string anywhere.
 """
 
 from __future__ import annotations
@@ -28,6 +29,65 @@ class LocalStorage:
     def read_state(self) -> bytes | None:
         path = self.settings.state_path
         return path.read_bytes() if path.exists() else None
+
+
+class GcsStorage:
+    def __init__(self, settings: Settings, bucket=None):
+        """`bucket` is a ready Bucket, which the tests pass as an in-memory stand-in."""
+        self.settings = settings
+        self.bucket = bucket or self._connect(settings)
+        # Cloud Storage numbers every version of an object. Generation 0 means "no object".
+        self._db_generation = 0
+
+    @staticmethod
+    def _connect(settings: Settings):
+        from google.cloud import storage
+
+        return storage.Client().bucket(settings.gcs_bucket)
+
+    def pull(self) -> None:
+        """Download the database and the model files."""
+        self.settings.data_dir.mkdir(parents=True, exist_ok=True)
+        database = self.bucket.get_blob(DB_BLOB)
+        if database is None:
+            self._db_generation = 0
+        else:
+            database.download_to_filename(str(self.settings.db_path))
+            self._db_generation = database.generation
+        for blob in self.bucket.list_blobs(prefix="models/"):
+            path = self.settings.data_dir / blob.name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            blob.download_to_filename(str(path))
+
+    def push(self) -> None:
+        """Upload the results. The database is only replaced if it is still the version that
+        was downloaded, or still missing, so two overlapping runs cannot silently overwrite
+        each other. The run that lost gets google.api_core.exceptions.PreconditionFailed."""
+        self.bucket.blob(DB_BLOB).upload_from_filename(
+            str(self.settings.db_path), if_generation_match=self._db_generation
+        )
+
+        local = {
+            path.relative_to(self.settings.data_dir).as_posix(): path
+            for path in self.settings.model_dir.rglob("*")
+            if path.is_file()
+        }
+        remote = {blob.name for blob in self.bucket.list_blobs(prefix="models/")}
+        for name in remote - set(local):
+            self.bucket.blob(name).delete()
+        for name in set(local) - remote:
+            self.bucket.blob(name).upload_from_filename(str(local[name]))
+        self.bucket.blob(STATE_BLOB).upload_from_filename(
+            str(self.settings.state_path), content_type="application/json"
+        )
+
+    def read_state(self) -> bytes | None:
+        from google.api_core.exceptions import NotFound
+
+        try:
+            return self.bucket.blob(STATE_BLOB).download_as_bytes()
+        except NotFound:
+            return None
 
 
 class AzureStorage:
@@ -102,5 +162,9 @@ class AzureStorage:
             return None
 
 
-def make_storage(settings: Settings) -> LocalStorage | AzureStorage:
-    return AzureStorage(settings) if settings.storage == "azure" else LocalStorage(settings)
+def make_storage(settings: Settings) -> LocalStorage | GcsStorage | AzureStorage:
+    if settings.storage == "gcs":
+        return GcsStorage(settings)
+    if settings.storage == "azure":
+        return AzureStorage(settings)
+    return LocalStorage(settings)
