@@ -1,4 +1,5 @@
 subscription_id = "00000000-0000-0000-0000-000000000000"
+# As GitHub names the repository in its tokens, see variables.tf.
 github_repo     = "your-user/Swedish-Electricity-Forecast"
 image           = "ghcr.io/your-user/swedish-electricity-forecast:latest"
 entsoe_token    = "00000000-0000-0000-0000-000000000000"

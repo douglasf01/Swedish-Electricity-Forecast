@@ -14,10 +14,11 @@ variables:
     description: The Unity Catalog catalog that holds the tables.
     default: elforecast
   schedule:
-    # Paused while the Container Apps job still keeps the public record. Two services running
-    # every morning would each keep their own.
+    # This job keeps the public record since 1 January 2027, and the Container Apps job is
+    # only started by hand (`job_scheduled` in infra/variables.tf). Never let both run every
+    # morning: each would keep a record of its own.
     description: UNPAUSED starts the job every morning. PAUSED leaves it to be started by hand.
-    default: PAUSED
+    default: UNPAUSED
 
 artifacts:
   elforecast:
@@ -130,6 +131,30 @@ resources:
               - check
               - --catalog=${var.catalog}
               - --data=/Volumes/${var.catalog}/record/files
+
+    # Started by hand: carries over a SQLite store that was copied to the files volume. The
+    # record of the lake is replaced by the one in the file.
+    migrate:
+      name: elforecast-migrate
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "6"
+            dependencies:
+              - ./dist/*.whl
+      tasks:
+        - task_key: migrate
+          environment_key: default
+          python_wheel_task:
+            package_name: elforecast
+            entry_point: elforecast-lake
+            parameters:
+              - migrate
+              - --catalog=${var.catalog}
+              - --data=/Volumes/${var.catalog}/record/files
+              - --sqlite=/Volumes/${var.catalog}/record/files/incoming/elforecast.sqlite
+              - --models=/Volumes/${var.catalog}/record/files/incoming/models
 
 targets:
   prod:

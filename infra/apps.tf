@@ -1,8 +1,16 @@
 locals {
+  # Where the SQLite service keeps its database, models and state.json.
   storage_env = {
     STORAGE                   = "azure"
     AZURE_STORAGE_ACCOUNT_URL = azurerm_storage_account.state.primary_blob_endpoint
     AZURE_STORAGE_CONTAINER   = azurerm_storage_container.state.name
+  }
+  # Where the Databricks job publishes state.json. The web service reads it here since that
+  # job took over on 1 January 2027. To go back, give the web service storage_env again.
+  published_env = {
+    STORAGE                   = "azure"
+    AZURE_STORAGE_ACCOUNT_URL = azurerm_storage_account.lake.primary_blob_endpoint
+    AZURE_STORAGE_CONTAINER   = azurerm_storage_container.publish.name
   }
 }
 
@@ -39,7 +47,7 @@ resource "azurerm_container_app" "api" {
       memory = "0.5Gi"
 
       dynamic "env" {
-        for_each = merge(local.storage_env, {
+        for_each = merge(local.published_env, {
           AZURE_CLIENT_ID = azurerm_user_assigned_identity.api.client_id
         })
         content {
@@ -60,10 +68,10 @@ resource "azurerm_container_app" "api" {
     ignore_changes = [template[0].container[0].image]
   }
 
-  depends_on = [azurerm_role_assignment.api_reads_state]
+  depends_on = [azurerm_role_assignment.api_reads_state, azurerm_role_assignment.api_reads_published]
 }
 
-# The daily job: fetch, score, check, retrain, forecast, publish.
+# The daily job on the SQLite store: fetch, score, check, retrain, forecast, publish.
 resource "azurerm_container_app_job" "job" {
   name                         = "${var.name}-job"
   resource_group_name          = azurerm_resource_group.main.name
@@ -78,10 +86,23 @@ resource "azurerm_container_app_job" "job" {
     identity_ids = [azurerm_user_assigned_identity.job.id]
   }
 
-  schedule_trigger_config {
-    cron_expression          = var.job_schedule
-    parallelism              = 1
-    replica_completion_count = 1
+  # The Databricks job keeps the record since 1 January 2027, so this job is only started by
+  # hand. Two jobs running every morning would each keep their own record.
+  dynamic "schedule_trigger_config" {
+    for_each = var.job_scheduled ? [1] : []
+    content {
+      cron_expression          = var.job_schedule
+      parallelism              = 1
+      replica_completion_count = 1
+    }
+  }
+
+  dynamic "manual_trigger_config" {
+    for_each = var.job_scheduled ? [] : [1]
+    content {
+      parallelism              = 1
+      replica_completion_count = 1
+    }
   }
 
   # The one secret in the project. Only the job gets it, since the web service fetches nothing.

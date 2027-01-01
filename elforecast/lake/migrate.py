@@ -121,15 +121,15 @@ def _replace_record(spark: SparkSession, lake: Lake, db: sqlite3.Connection) -> 
 
 
 def _copy_models(source: Path, destination: Path) -> int:
-    """Make `destination` hold the same model folders as `source`."""
+    """Make `destination` hold the model folders of `source` and no others. A folder that is
+    already there is replaced, since a model of the lake's own can have the same name."""
     destination.mkdir(parents=True, exist_ok=True)
-    wanted = {path.name for path in source.iterdir() if path.is_dir()} if source.exists() else set()
     for path in destination.iterdir():
-        if path.is_dir() and path.name not in wanted:
+        if path.is_dir():
             shutil.rmtree(path)
-    for name in wanted:
-        if not (destination / name).exists():
-            shutil.copytree(source / name, destination / name)
+    wanted = [path for path in source.iterdir() if path.is_dir()] if source.exists() else []
+    for path in wanted:
+        shutil.copytree(path, destination / path.name)
     return len(wanted)
 
 

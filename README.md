@@ -9,9 +9,9 @@ A new model is trained about once a week. It first runs in the shadow of the mod
 replaces it only if it scored better on the same days.
 
 Live page: https://elforecast-api.salmonflower-80e2ff49.norwayeast.azurecontainerapps.io (on
-Azure since 1 January 2027, with the daily job at 09:15 UTC, which is 10:15 Swedish time in
-winter and 11:15 in summer). The service ran on Google Cloud for its first days, from
-30 December 2026, and its record was carried over.
+Azure since 1 January 2027). The daily job is a Databricks job on Delta tables, with the data
+steps in PySpark, set to start at 10:15 Swedish time. The service ran on Google Cloud for its
+first days, from 30 December 2026, and its record was carried over at each move.
 
 ## How it works
 
@@ -38,6 +38,9 @@ next mornings:  outcomes arrive ──> scores ──┬──> drift checks ─
 
 The web service holds no model. It serves the page and that one file, so it can stop when
 nobody visits.
+
+The diagram shows the store of a local run, one SQLite file. The live service runs the same
+steps on Delta tables, see [The same run on Delta tables](#the-same-run-on-delta-tables).
 
 ## What keeps the scores honest
 
@@ -285,10 +288,13 @@ and log in with `gcloud auth application-default login`.
 
 ## Deploy to Azure
 
-This is where the live page runs. `infra/` defines everything in Terraform: a Container Apps
-job on a daily schedule, a Container App for the web service that scales to zero, a Blob
-Storage container for the database, the models and `state.json`, and Log Analytics. It runs in
-an Azure for Students subscription.
+This is where the live page runs. `infra/` defines everything in Terraform: a Container App
+for the web service that scales to zero, a Container Apps job that runs the daily routine on
+the SQLite file, a Blob Storage container for the database, the models and `state.json`, and
+Log Analytics. It runs in an Azure for Students subscription. The Container Apps job ran the
+service on its first day here. It is started by hand only since the Databricks job took over
+that evening (`job_scheduled` in `infra/variables.tf`), and the web service reads the
+`state.json` that the Databricks job publishes.
 
 - **No keys for Azure.** The job and the web service each have their own managed identity.
   The job may write to the state container, the web service may only read it. GitHub Actions
@@ -316,8 +322,11 @@ terraform apply
 The image has to exist before the first `apply`: push to `main` once, which builds it and
 publishes it to GitHub's container registry, and make the package public. Then copy the four
 `AZURE_` values from `terraform output` into the repository variables. From then on every push
-to `main` is tested and rolled out. The variables are set, but no push has been made since, so
-that rollout from GitHub has not been run yet.
+to `main` is tested and rolled out to the web service and the Container Apps job. The first
+two rollouts failed at the login: GitHub names this repository with its ids in the token
+(`repo:owner@id/name@id:...`) and the federated identity expected `repo:owner/name:...`.
+`github_repo` now holds the name as GitHub presents it, and the rollout of 1 January 2027
+went through.
 
 The move on 1 January 2027: the database, the models and `state.json` were copied from the
 Cloud Storage bucket after that day's run on Google Cloud, and the schedule there was paused.
@@ -331,9 +340,9 @@ container.
 ## The same run on Delta tables
 
 `elforecast/lake/` holds the daily run once more, for a lakehouse: the data steps are written
-in PySpark and the tables are Delta tables. It runs as a Databricks job on Azure since
-1 January 2027, so far as a rehearsal next to the service above: the job is started by hand,
-keeps a record of its own and publishes to a container the web page does not read yet.
+in PySpark and the tables are Delta tables. It runs as a Databricks job on Azure, and since
+the evening of 1 January 2027 it is the live service: it keeps the public record and
+publishes the `state.json` that the web page reads.
 
 ```
 ENTSO-E ─────┐
@@ -370,8 +379,9 @@ state are the same code.
   feature frames in 2 seconds and the local Spark session takes 15. The point of this version
   is the platform, not the speed.
 - **A move, not a second record.** `lake/migrate.py` carries a SQLite file over: the fetched
-  values into bronze, and the models, forecasts, scores and events into the record, replacing
-  what the lake held. Run on the day the lake takes over, the public record continues.
+  values into bronze if it is empty, and the models, forecasts, scores and events into the
+  record, replacing what the lake held. That is how the public record continued on the day
+  the lake took over.
 
 ```bash
 uv run python -m elforecast.lake migrate --local data/lake   # carry over data/elforecast.sqlite
@@ -398,15 +408,29 @@ Swedish time all year, and a second job that runs the check.
   Databricks is stored. The ENTSO-E token is in a secret scope, and in the Terraform state.
 - **The web service gets one container.** `state.json` is published to a container of its
   own, and the web service's identity may read that container and nothing else in the lake.
-- **What has run.** On 1 January 2027 the first run loaded the whole history from ENTSO-E and
-  Open-Meteo into an empty lake, trained both models and published a forecast, in 9 minutes.
-  A second run the same evening took 4 minutes: it fetched the last days again, updated
-  3,352 hours in silver and added no forecast, since the day's forecasts were already stored.
-  Both ran after 12:00, so the forecasts are marked late.
-- **What has not.** The schedule is paused (`schedule` in `databricks.yml`), the record of
-  the live service has not been carried over, and the web page still reads the state that
-  the Container Apps job writes. The job has not run at its scheduled time. The rollout from
-  GitHub does not deploy the bundle.
+- **The first runs.** On 1 January 2027 a first run loaded the whole history from ENTSO-E
+  and Open-Meteo into an empty lake, trained two models and forecast, in 9 minutes. A second
+  run took 4 minutes: it fetched the last days again, updated 3,352 hours in silver and added
+  no forecast, since the day's forecasts were already stored.
+- **The takeover.** The same evening the Container Apps job was taken off its schedule, and
+  its database and model files were copied to a volume and carried over by the migration
+  job: 4 models, 1,344 forecasts, 16 scores and 4 events. The run that followed added no
+  forecast and no score. The state it published had the same record, models, events and
+  forecasts as the state on the page. What differed was the time, the share in the inputs
+  check (0.157 against 0.156 for prices) and 71 of 1,056 shown price outcomes, by 0.01
+  EUR/MWh, where a mean ending in half a cent was rounded the other way. Then the web service
+  was pointed at the new container and the schedule was switched on.
+- **One job at a time.** The job allows one run at a time, so two runs cannot write the same
+  tables. The migration job replaces the record with whatever SQLite file lies in the
+  volume's `incoming` folder. That folder was emptied after the move, so a start by mistake
+  fails and changes nothing.
+- **What has not been seen.** The job has not yet run at its scheduled time, and no forecast
+  of its own has been issued before 12:00. What a run costs has not been measured. The
+  rollout from GitHub does not deploy the bundle: after a change to the code the wheel is
+  deployed with `databricks bundle deploy`.
+- **The way back.** The SQLite file of 1 January 2027 is still in the first container. To go
+  back, pause this job (`schedule` in `databricks.yml`), set `job_scheduled` and give the web
+  service `storage_env` again in `infra/apps.tf`. Forecasts made since would stay in the lake.
 
 ```bash
 cd infra
@@ -444,7 +468,7 @@ Azure refuses a workspace without a pricing tier, also a serverless one, so the 
   filtered out.
 - Whether the load forecast is really out by 10:00 every day has not been observed, only
   that the rule says so and that it was out at 14:40 on one day. The job runs at 10:15
-  Swedish time in winter and 11:15 in summer. If the forecast is late, the consumption forecast is issued without it and the
+  Swedish time. If the forecast is late, the consumption forecast is issued without it and the
   page shows an alert.
 - The stored load forecast is what ENTSO-E holds today. If the grid operator revised a
   forecast after the bids closed, the backtest has used the revised one.

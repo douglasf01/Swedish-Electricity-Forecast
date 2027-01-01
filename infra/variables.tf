@@ -21,7 +21,7 @@ variable "image" {
 }
 
 variable "github_repo" {
-  description = "owner/name of the GitHub repository whose main branch may deploy."
+  description = "The GitHub repository whose main branch may deploy, as GitHub names it in its tokens. That is owner/name, or owner@id/name@id for a repository with immutable subjects. `gh api repos/OWNER/NAME/actions/oidc/customization/sub` shows it as sub_claim_prefix, after `repo:`."
   type        = string
 }
 
@@ -35,6 +35,12 @@ variable "job_schedule" {
   description = "When the daily job runs, as cron in UTC. 09:15 UTC is 10:15 in winter and 11:15 in summer in Sweden, both before the day-ahead bids close at 12:00."
   type        = string
   default     = "15 9 * * *"
+}
+
+variable "job_scheduled" {
+  description = "true starts the Container Apps job every morning. It is false since the Databricks job took over on 1 January 2027. Set it to true only after pausing that job (`schedule` in databricks.yml), and point the web service back at the state container."
+  type        = bool
+  default     = false
 }
 
 variable "api_min_replicas" {
