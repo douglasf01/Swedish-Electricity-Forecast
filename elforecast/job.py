@@ -35,6 +35,11 @@ from .store import Store, iso
 log = logging.getLogger("elforecast.job")
 
 
+def first_day() -> date:
+    """The first delivery day the feature frames cover."""
+    return datetime.strptime(WEATHER_START, "%Y-%m-%d").date()
+
+
 def train(
     store: Store, settings: Settings, frame: pd.DataFrame, target: str, role: str, today: date
 ) -> str:
@@ -141,25 +146,37 @@ def forecast(
     return store.put_forecasts(records)
 
 
-def run(settings: Settings, now: datetime | None = None, fetch=ingest.sync) -> dict:
-    """One daily run. `now` and `fetch` are parameters so that tests can replay days offline."""
+def run(
+    settings: Settings, now: datetime | None = None, fetch=ingest.sync, store=None, frames=None
+) -> dict:
+    """One daily run. `now` and `fetch` are parameters so that tests can replay days offline.
+
+    `store` and `frames` let the same routine run on other tables than the SQLite file: `store`
+    answers to the calls of `Store`, and `frames` returns the feature frame of a target. Without
+    them the SQLite store is used and the frames are built here, with pandas.
+    """
     now = now or datetime.now(STOCKHOLM)
     now = now.astimezone(STOCKHOLM)
     today, tomorrow = now.date(), now.date() + timedelta(days=1)
     late = now.hour >= settings.gate_hour
-    store = Store(settings.db_path)
+    store = store or Store(settings.db_path)
     summary: dict = {"today": today.isoformat(), "late": late}
 
     if fetch is not None:
         summary["fetched"] = fetch(store, today)
     summary["scored"] = score_pending(store)
 
-    start = datetime.strptime(WEATHER_START, "%Y-%m-%d").date()
-    since = iso(pd.Timestamp(start, tz="UTC") - pd.Timedelta(days=30))
-    inputs = load_inputs(store, since, live_from=pd.Timestamp(today, tz=STOCKHOLM))
+    if frames is None:
+        start = first_day()
+        since = iso(pd.Timestamp(start, tz="UTC") - pd.Timedelta(days=30))
+        inputs = load_inputs(store, since, live_from=pd.Timestamp(today, tz=STOCKHOLM))
+
+        def frames(target: str) -> pd.DataFrame:
+            return build_frame(inputs, target, start, tomorrow)
+
     checks: dict[str, list[dict]] = {}
     for target in TARGETS:
-        frame = build_frame(inputs, target, start, tomorrow)
+        frame = frames(target)
         scores = store.scores(target)
         checks[target] = error_checks(scores)
         alert = any(c["status"] == "alert" and c["name"] != "intervals" for c in checks[target])

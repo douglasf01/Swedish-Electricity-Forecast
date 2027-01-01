@@ -11,3 +11,6 @@ infra/terraform.tfvars
 infra/gcp/.terraform/
 infra/gcp/*.tfstate*
 infra/gcp/terraform.tfvars
+build/
+dist/
+.databricks/

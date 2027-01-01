@@ -9,6 +9,10 @@ terraform {
       source  = "azure/azapi"
       version = "~> 2.0"
     }
+    databricks = {
+      source  = "databricks/databricks"
+      version = "~> 1.80"
+    }
     random = {
       source  = "hashicorp/random"
       version = "~> 3.6"
@@ -32,6 +36,7 @@ provider "azapi" {
 resource "azurerm_resource_provider_registration" "used" {
   for_each = toset([
     "Microsoft.App",
+    "Microsoft.Databricks",
     "Microsoft.ManagedIdentity",
     "Microsoft.OperationalInsights",
     "Microsoft.Storage",

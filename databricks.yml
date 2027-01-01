@@ -1,0 +1,136 @@
+# The daily run on Databricks: four tasks on serverless compute, defined as a bundle.
+#
+#   export DATABRICKS_HOST=$(terraform -chdir=infra output -raw databricks_url)
+#   databricks bundle deploy
+#   databricks bundle run daily
+#
+# The workspace, the catalog, the volumes and the secret scope come from Terraform in infra/.
+# The Databricks CLI signs in through the Azure CLI, so no token is stored anywhere.
+bundle:
+  name: elforecast
+
+variables:
+  catalog:
+    description: The Unity Catalog catalog that holds the tables.
+    default: elforecast
+  schedule:
+    # Paused while the Container Apps job still keeps the public record. Two services running
+    # every morning would each keep their own.
+    description: UNPAUSED starts the job every morning. PAUSED leaves it to be started by hand.
+    default: PAUSED
+
+artifacts:
+  elforecast:
+    type: whl
+    build: uv build --wheel
+    path: .
+
+# Only the backtest results are copied to the workspace as files. The code goes in the wheel.
+sync:
+  paths:
+    - results
+
+resources:
+  jobs:
+    daily:
+      name: elforecast-daily
+      # A second run never starts while one is going, so two runs cannot write the same tables.
+      max_concurrent_runs: 1
+      # 10:15 Swedish time all year, before the day-ahead bids close at 12:00.
+      schedule:
+        quartz_cron_expression: "0 15 10 * * ?"
+        timezone_id: Europe/Stockholm
+        pause_status: ${var.schedule}
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "6"
+            dependencies:
+              - ./dist/*.whl
+
+      tasks:
+        - task_key: bronze
+          environment_key: default
+          python_wheel_task:
+            package_name: elforecast
+            entry_point: elforecast-lake
+            parameters:
+              - bronze
+              - --catalog=${var.catalog}
+              - --data=/Volumes/${var.catalog}/record/files
+              - --secret-scope=elforecast
+
+        - task_key: silver
+          depends_on:
+            - task_key: bronze
+          environment_key: default
+          python_wheel_task:
+            package_name: elforecast
+            entry_point: elforecast-lake
+            parameters:
+              - silver
+              - --catalog=${var.catalog}
+              - --data=/Volumes/${var.catalog}/record/files
+
+        - task_key: gold
+          depends_on:
+            - task_key: silver
+          environment_key: default
+          python_wheel_task:
+            package_name: elforecast
+            entry_point: elforecast-lake
+            parameters:
+              - gold
+              - --catalog=${var.catalog}
+              - --data=/Volumes/${var.catalog}/record/files
+
+        - task_key: forecast
+          depends_on:
+            - task_key: gold
+          environment_key: default
+          python_wheel_task:
+            package_name: elforecast
+            entry_point: elforecast-lake
+            parameters:
+              - forecast
+              - --catalog=${var.catalog}
+              - --data=/Volumes/${var.catalog}/record/files
+              - --publish=/Volumes/${var.catalog}/record/publish
+              - --backtest=${workspace.file_path}/results/backtest.json
+
+    # Started by hand: builds the features once more with pandas and compares them with gold.
+    check:
+      name: elforecast-check
+      max_concurrent_runs: 1
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "6"
+            dependencies:
+              - ./dist/*.whl
+      tasks:
+        - task_key: gold
+          environment_key: default
+          python_wheel_task:
+            package_name: elforecast
+            entry_point: elforecast-lake
+            parameters:
+              - gold
+              - --catalog=${var.catalog}
+              - --data=/Volumes/${var.catalog}/record/files
+        - task_key: check
+          depends_on:
+            - task_key: gold
+          environment_key: default
+          python_wheel_task:
+            package_name: elforecast
+            entry_point: elforecast-lake
+            parameters:
+              - check
+              - --catalog=${var.catalog}
+              - --data=/Volumes/${var.catalog}/record/files
+
+targets:
+  prod:
+    default: true

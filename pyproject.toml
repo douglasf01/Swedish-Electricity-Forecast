@@ -15,8 +15,15 @@ dependencies = [
     "azure-identity>=1.19",
 ]
 
+[project.scripts]
+# The entry point of the Databricks job's tasks.
+elforecast-lake = "elforecast.lake.__main__:main"
+
 [dependency-groups]
 dev = [
+    "delta-spark>=4.5.0",
+    "pyarrow>=27.0.0",
+    "pyspark>=4.3.0",
     "pytest>=8",
     "ruff>=0.6",
 ]
@@ -26,7 +33,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["elforecast", "elforecast.ingest", "elforecast.cloud"]
+packages = ["elforecast", "elforecast.ingest", "elforecast.cloud", "elforecast.lake"]
 
 [tool.setuptools.package-data]
 elforecast = ["static/*"]
@@ -36,3 +43,4 @@ line-length = 100
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["spark: starts a local Spark session (deselect with -m 'not spark')"]

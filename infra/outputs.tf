@@ -23,3 +23,12 @@ output "AZURE_SUBSCRIPTION_ID" {
 output "AZURE_RESOURCE_GROUP" {
   value = azurerm_resource_group.main.name
 }
+
+# For the Databricks CLI: export DATABRICKS_HOST to this before `databricks bundle deploy`.
+output "databricks_url" {
+  value = "https://${azapi_resource.databricks.output.properties.workspaceUrl}"
+}
+
+output "lake_storage_account" {
+  value = azurerm_storage_account.lake.name
+}
