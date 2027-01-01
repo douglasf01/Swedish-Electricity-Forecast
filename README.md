@@ -8,8 +8,10 @@ naive forecast, and the score is stored once and never revised.
 A new model is trained about once a week. It first runs in the shadow of the model in use and
 replaces it only if it scored better on the same days.
 
-Live page: https://elforecast-api-bgfm7xmzdq-lz.a.run.app (on Google Cloud since 30 December
-2026, with the daily job at 10:15 Swedish time).
+Live page: https://elforecast-api.salmonflower-80e2ff49.norwayeast.azurecontainerapps.io (on
+Azure since 1 January 2027, with the daily job at 09:15 UTC, which is 10:15 Swedish time in
+winter and 11:15 in summer). The service ran on Google Cloud for its first days, from
+30 December 2026, and its record was carried over.
 
 ## How it works
 
@@ -239,7 +241,9 @@ settings are in `elforecast/config.py`.
 
 ## Deploy to Google Cloud
 
-This is where the live page runs. `infra/gcp/` defines everything in Terraform: a Cloud Run job
+The service ran here from 30 December 2026 to 1 January 2027. Everything is still in place,
+with the daily schedule paused (`schedule_paused` in `infra/gcp/variables.tf`), so that the two
+clouds do not each keep their own record. `infra/gcp/` defines everything in Terraform: a Cloud Run job
 that Cloud Scheduler starts every morning at 10:15 Swedish time, a Cloud Run service for the
 web page that scales to zero, a Cloud Storage bucket for the database, the models and
 `state.json`, and an image repository.
@@ -278,13 +282,10 @@ and log in with `gcloud auth application-default login`.
 
 ## Deploy to Azure
 
-The same system is also defined for Azure. This setup has not been applied, and the Blob
-Storage adapter has not been run against Azure itself.
-
-
-`infra/` defines everything in Terraform: a Container Apps job on a daily schedule, a
-Container App for the web service that scales to zero, a Blob Storage container for the
-database, the models and `state.json`, and Log Analytics.
+This is where the live page runs. `infra/` defines everything in Terraform: a Container Apps
+job on a daily schedule, a Container App for the web service that scales to zero, a Blob
+Storage container for the database, the models and `state.json`, and Log Analytics. It runs in
+an Azure for Students subscription.
 
 - **No keys for Azure.** The job and the web service each have their own managed identity.
   The job may write to the state container, the web service may only read it. GitHub Actions
@@ -293,7 +294,14 @@ database, the models and `state.json`, and Log Analytics.
   it, since it fetches nothing. Terraform reads it from `terraform.tfvars` and keeps it in its
   state, and git ignores both.
 - **Safe overlap.** The job uploads the database only if nobody changed it since the
-  download, so two overlapping runs cannot silently overwrite each other.
+  download, so two overlapping runs cannot silently overwrite each other. On Azure the upload
+  has only been run without a competing run. A lost race has not been provoked there.
+- **A standard environment, asked for by name.** Created without a mode, the Container Apps
+  environment came out as Express in this subscription, and Express cannot run jobs. The
+  `azurerm` provider has no argument for the mode, so the environment alone is defined through
+  the `azapi` provider.
+- **Region.** Azure for Students allows only a few regions and the list changes. The default
+  here is Norway East. `az policy assignment list` shows the current list.
 
 ```bash
 cd infra
@@ -305,7 +313,17 @@ terraform apply
 The image has to exist before the first `apply`: push to `main` once, which builds it and
 publishes it to GitHub's container registry, and make the package public. Then copy the four
 `AZURE_` values from `terraform output` into the repository variables. From then on every push
-to `main` is tested and rolled out.
+to `main` is tested and rolled out. The variables are set, but no push has been made since, so
+that rollout from GitHub has not been run yet.
+
+The move on 1 January 2027: the database, the models and `state.json` were copied from the
+Cloud Storage bucket after that day's run on Google Cloud, and the schedule there was paused.
+The job was then started once by hand on Azure. It ran after 12:00, so it fetched and scored
+but added no forecast, and the forecasts already stored were left as they were.
+
+To use the container from a local run, set `STORAGE=azure` and `AZURE_STORAGE_ACCOUNT_URL`,
+log in with `az login`, and give your own user the Storage Blob Data Contributor role on the
+container.
 
 ## Data and licences
 
@@ -329,7 +347,7 @@ to `main` is tested and rolled out.
   filtered out.
 - Whether the load forecast is really out by 10:00 every day has not been observed, only
   that the rule says so and that it was out at 14:40 on one day. The job runs at 10:15
-  Swedish time. If the forecast is late, the consumption forecast is issued without it and the
+  Swedish time in winter and 11:15 in summer. If the forecast is late, the consumption forecast is issued without it and the
   page shows an alert.
 - The stored load forecast is what ENTSO-E holds today. If the grid operator revised a
   forecast after the bids closed, the backtest has used the revised one.

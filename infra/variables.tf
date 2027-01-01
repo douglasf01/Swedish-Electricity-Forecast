@@ -4,9 +4,9 @@ variable "subscription_id" {
 }
 
 variable "location" {
-  description = "Azure region. The Azure for Students offer only allows a few, and Container Apps runs in Germany West Central among them."
+  description = "Azure region. The Azure for Students offer only allows a few, and the list changes. Norway East is the closest of them to Sweden where Container Apps runs. `az policy assignment list` shows the current list."
   type        = string
-  default     = "germanywestcentral"
+  default     = "norwayeast"
 }
 
 variable "name" {

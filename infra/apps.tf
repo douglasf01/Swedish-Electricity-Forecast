@@ -10,8 +10,9 @@ locals {
 resource "azurerm_container_app" "api" {
   name                         = "${var.name}-api"
   resource_group_name          = azurerm_resource_group.main.name
-  container_app_environment_id = azurerm_container_app_environment.main.id
+  container_app_environment_id = azapi_resource.environment.id
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
 
   identity {
     type         = "UserAssigned"
@@ -67,9 +68,10 @@ resource "azurerm_container_app_job" "job" {
   name                         = "${var.name}-job"
   resource_group_name          = azurerm_resource_group.main.name
   location                     = azurerm_resource_group.main.location
-  container_app_environment_id = azurerm_container_app_environment.main.id
+  container_app_environment_id = azapi_resource.environment.id
   replica_timeout_in_seconds   = 3600
   replica_retry_limit          = 1
+  workload_profile_name        = "Consumption"
 
   identity {
     type         = "UserAssigned"
