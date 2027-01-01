@@ -1,4 +1,4 @@
-# One image for both the web service and the daily job.
+# One image for the web service and for the daily routine on a SQLite file.
 FROM python:3.12-slim
 COPY --from=ghcr.io/astral-sh/uv:0.12 /uv /usr/local/bin/uv
 # LightGBM needs the OpenMP runtime.

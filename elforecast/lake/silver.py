@@ -10,7 +10,7 @@ from __future__ import annotations
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from .tables import Lake, ensure
+from .tables import Lake, ensure, nan_to_null
 
 KEYS = {"market": ["series", "zone", "ts"], "weather": ["kind", "point", "ts"]}
 WEATHER_VALUES = ["temperature", "wind10", "wind100", "radiation"]
@@ -34,9 +34,7 @@ def clean_market(bronze: DataFrame) -> DataFrame:
 
 def clean_weather(bronze: DataFrame) -> DataFrame:
     """Rows with at least one value, in the shape of silver.weather."""
-    for column in WEATHER_VALUES:
-        bronze = bronze.withColumn(column, F.when(~F.isnan(column), F.col(column)))
-    rows = bronze.where(F.coalesce(*WEATHER_VALUES).isNotNull())
+    rows = nan_to_null(bronze, WEATHER_VALUES).where(F.coalesce(*WEATHER_VALUES).isNotNull())
     return latest(rows, KEYS["weather"]).select(
         "kind", "point", "ts", *WEATHER_VALUES, "fetched_at"
     )

@@ -40,7 +40,7 @@ variable "api_min_instances" {
 }
 
 variable "schedule_paused" {
-  description = "The live service runs on Azure since 1 January 2027, so the daily job here is paused. Two clouds running it would each keep their own record. Set to false only after pausing the Azure job."
+  description = "true leaves the daily job here unscheduled. Keep it true while the job on Azure is scheduled, since two jobs would each keep a record of their own."
   type        = bool
   default     = true
 }

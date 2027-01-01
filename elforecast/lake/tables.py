@@ -118,6 +118,29 @@ def nan_to_null(frame: DataFrame, columns: list[str]) -> DataFrame:
     return frame
 
 
+def columns(name: str) -> dict[str, str]:
+    """The columns of a table with their types, in order."""
+    return dict(part.split()[:2] for part in TABLES[name].split(","))
+
+
+def incoming(spark: SparkSession, name: str, data) -> DataFrame:
+    """Rows for the table `name`, from a pandas frame or from tuples in the order of the
+    table's columns. A timestamp arrives as whole seconds and a date as text."""
+    types = columns(name)
+    if isinstance(data, pd.DataFrame):
+        data = data[list(types)]
+    arriving = {"TIMESTAMP": "BIGINT", "DATE": "STRING"}
+    schema = ", ".join(f"{column} {arriving.get(kind, kind)}" for column, kind in types.items())
+    rows = spark.createDataFrame(data, schema)
+    rows = nan_to_null(rows, [column for column, kind in types.items() if kind == "DOUBLE"])
+    for column, kind in types.items():
+        if kind == "TIMESTAMP":
+            rows = rows.withColumn(column, instant(F.col(column)))
+        elif kind == "DATE":
+            rows = rows.withColumn(column, F.to_date(column))
+    return rows
+
+
 def to_pandas(frame: DataFrame) -> pd.DataFrame:
     """Collect to pandas, with a missing number as NaN whatever the pandas version does."""
     result = frame.toPandas()

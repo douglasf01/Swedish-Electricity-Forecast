@@ -8,19 +8,17 @@ naive forecast, and the score is stored once and never revised.
 A new model is trained about once a week. It first runs in the shadow of the model in use and
 replaces it only if it scored better on the same days.
 
-Live page: https://elforecast-api.salmonflower-80e2ff49.norwayeast.azurecontainerapps.io (on
-Azure since 1 January 2027). The daily job is a Databricks job on Delta tables, with the data
-steps in PySpark, set to start at 10:15 Swedish time. The service ran on Google Cloud for its
-first days, from 30 December 2026, and its record was carried over at each move.
+Live page: https://elforecast-api.salmonflower-80e2ff49.norwayeast.azurecontainerapps.io
 
 ## How it works
 
-One job runs every morning before 12:00 Swedish time, when the bids for tomorrow close:
+A Databricks job on Azure runs every morning at 10:15 Swedish time, before the bids for
+tomorrow close at 12:00. Its data steps are written in PySpark and its tables are Delta tables.
 
 ```
 ENTSO-E ────> prices, consumption, ──┐
-              load forecast          ├──> SQLite ──> features ──┬──> champion ───> published forecast
-Open-Meteo ─> weather forecast ──────┘                          └──> challenger ─> shadow forecast
+              load forecast          ├─> bronze ─> silver ─> gold ─┬─> champion ───> published forecast
+Open-Meteo ─> weather forecast ──────┘                             └─> challenger ─> shadow forecast
 
 next mornings:  outcomes arrive ──> scores ──┬──> drift checks ──> alerts
                                              └──> champion against challenger ──> promote or reject
@@ -36,11 +34,36 @@ next mornings:  outcomes arrive ──> scores ──┬──> drift checks ─
 6. Forecast tomorrow with both models. Only the champion's forecast is published.
 7. Write `state.json`, which the web page and the API read.
 
-The web service holds no model. It serves the page and that one file, so it can stop when
-nobody visits.
+The web service is a Container App that holds no model. It serves the page and that one file,
+so it can stop when nobody visits.
 
-The diagram shows the store of a local run, one SQLite file. The live service runs the same
-steps on Delta tables, see [The same run on Delta tables](#the-same-run-on-delta-tables).
+## The tables
+
+| Tables | What they hold | How they are written |
+| --- | --- | --- |
+| bronze | Every value as it was fetched, with the time of the fetch | Rows are only added. Delta refuses a change or a delete |
+| silver | The newest fetched value per series, zone and hour | MERGE from the bronze rows that are new |
+| gold | One row per zone and hour with the inputs of a model, one table per target | Replaced on every run |
+| record | The models, their forecasts, the scores and the events | A forecast or a score is inserted only if it is not there yet |
+
+The job has four tasks: fetch into bronze, bring silver up to date, build gold, and the daily
+routine from step 2 on.
+
+- **Revisions are kept.** Each daily update fetches the last ten days again. Bronze keeps
+  every fetch, so what was known at an earlier moment can be read back (`silver.latest` with
+  `as_of`). The models read the newest values.
+- **One routine, two stores.** A local run keeps the same data in one SQLite file and builds
+  the features with pandas. The daily routine, the models, the scoring, the drift checks and
+  the published state are the same code on both. A test replays three mornings on Delta
+  tables and on SQLite and requires the same forecasts and scores.
+- **The features are the same.** `lake/features.py` builds in PySpark what `features.py`
+  builds in pandas, with the same limits on what was known. A test builds both from the same
+  made-up data, with missing hours and both clock changes in it, and requires every value to
+  agree to nine digits. A second Databricks job, `check`, compares them on the real tables:
+  all 96,664 rows per target agreed, with a largest relative difference of 2e-14.
+- **The data does not need Spark.** It is about 450,000 rows. On a laptop pandas builds both
+  feature frames in 2 seconds and a local Spark session takes 15. The point of Spark here is
+  the platform, not the speed.
 
 ## What keeps the scores honest
 
@@ -208,19 +231,20 @@ These were one-off runs. The inputs that were left out are not fetched by the co
 | --- | --- |
 | ENTSO-E client and the series fetched from it | `elforecast/ingest/entsoe.py`, `elforecast/ingest/market.py` |
 | Weather forecasts | `elforecast/ingest/weather.py` |
-| SQLite store: observations, forecasts, scores, models, events | `elforecast/store.py` |
-| Features with the point-in-time limits | `elforecast/features.py` |
+| Delta tables, bronze to silver, and the store on them | `elforecast/lake/tables.py`, `silver.py`, `store.py` |
+| Features in PySpark, with the point-in-time limits | `elforecast/lake/features.py` |
+| The steps of the job and their command line | `elforecast/lake/pipeline.py`, `__main__.py` |
+| Daily routine, training, champion and challenger | `elforecast/job.py` |
 | Quantile models and interval calibration | `elforecast/model.py` |
 | Scoring and drift checks | `elforecast/monitor.py` |
-| Daily job, training, champion and challenger | `elforecast/job.py` |
 | The published state | `elforecast/publish.py` |
 | Walk-forward backtest | `elforecast/backtest.py` |
 | API and web page | `elforecast/app.py`, `elforecast/static/` |
-| Cloud Storage and Blob Storage adapters, the only cloud imports | `elforecast/cloud/` |
-| The same run on Delta tables, with the data steps in PySpark | `elforecast/lake/` |
-| Terraform for Google Cloud | `infra/gcp/` |
-| Terraform for Azure | `infra/` |
+| Local run: the SQLite store and the features in pandas | `elforecast/store.py`, `elforecast/features.py` |
+| Loading a SQLite file into the Delta tables | `elforecast/lake/migrate.py` |
+| Blob Storage and Cloud Storage adapters | `elforecast/cloud/` |
 | The Databricks job | `databricks.yml` |
+| Terraform for Azure and the Databricks workspace | `infra/` |
 
 ## Run it locally
 
@@ -236,215 +260,68 @@ ENTSO=your-token
 ```bash
 uv sync
 uv run pytest -q -m "not spark"                   # no network or token needed, under a minute
-uv run pytest -q                                  # with the lake tests, about five minutes
-uv run python -m elforecast.job                   # fetch, score, train, forecast
+uv run pytest -q                                  # with the Spark tests, about five minutes
+uv run python -m elforecast.job                   # the daily routine on a SQLite file
 uv run uvicorn elforecast.app:create_app --factory --port 8080
 uv run python -m elforecast.backtest --weeks 52   # about 20 minutes on six cores
-```
 
-The first run of the job loads the history from March 2024, which takes some minutes. Run the job before 12:00 Swedish time if the forecast should count. All
-settings are in `elforecast/config.py`.
-
-## Deploy to Google Cloud
-
-The service ran here from 30 December 2026 to 1 January 2027. Everything is still in place,
-with the daily schedule paused (`schedule_paused` in `infra/gcp/variables.tf`), so that the two
-clouds do not each keep their own record. `infra/gcp/` defines everything in Terraform: a Cloud Run job
-that Cloud Scheduler starts every morning at 10:15 Swedish time, a Cloud Run service for the
-web page that scales to zero, a Cloud Storage bucket for the database, the models and
-`state.json`, and an image repository.
-
-- **No keys for Google Cloud.** The job, the web service and the scheduler each run as their
-  own service account. The job may read and write the state bucket. The web service may read
-  `state.json` and nothing else in it. The scheduler may only start the job. GitHub Actions
-  deploys through workload identity federation that trusts only the main branch of this
-  repository, and the deployer's rights end at this project's image repository, service and job.
-- **One secret.** The ENTSO-E token is in Secret Manager and only the job can read it.
-  Terraform creates the secret empty and the value is added by hand, so the token never enters
-  the Terraform state.
-- **Safe overlap.** The job uploads the database only if it is still the version that was
-  downloaded, so two overlapping runs cannot silently overwrite each other. This was checked
-  against the real bucket: the run that lost the race was refused.
-- **A way back.** The bucket keeps replaced versions of the database for two weeks.
-
-```bash
-cd infra/gcp
-cp terraform.tfvars.example terraform.tfvars     # fill in the two values
-terraform init
-terraform apply -target=google_secret_manager_secret.entsoe_token
-printf '%s' "$ENTSO" | gcloud secrets versions add elforecast-entsoe-token --data-file=-
-terraform apply
-cd ../..
-scripts/deploy-gcp.sh your-project-id            # build, push and roll out the image
-```
-
-The job needs the token to exist before it can be created, hence the two steps. To let every
-push to `main` roll out by itself, copy `GCP_PROJECT`, `GCP_WORKLOAD_IDENTITY_PROVIDER` and
-`GCP_SERVICE_ACCOUNT` from `terraform output` into the repository variables. That rollout
-from GitHub has not been run yet. The first deployment was made with the script.
-
-To use the bucket from a local run, set `STORAGE=gcs`, `GCS_BUCKET` and `GOOGLE_CLOUD_PROJECT`
-and log in with `gcloud auth application-default login`.
-
-## Deploy to Azure
-
-This is where the live page runs. `infra/` defines everything in Terraform: a Container App
-for the web service that scales to zero, a Container Apps job that runs the daily routine on
-the SQLite file, a Blob Storage container for the database, the models and `state.json`, and
-Log Analytics. It runs in an Azure for Students subscription. The Container Apps job ran the
-service on its first day here. It is started by hand only since the Databricks job took over
-that evening (`job_scheduled` in `infra/variables.tf`), and the web service reads the
-`state.json` that the Databricks job publishes.
-
-- **No keys for Azure.** The job and the web service each have their own managed identity.
-  The job may write to the state container, the web service may only read it. GitHub Actions
-  deploys through a federated identity that trusts only the main branch of this repository.
-- **One secret.** The ENTSO-E token is a secret of the daily job. The web service never gets
-  it, since it fetches nothing. Terraform reads it from `terraform.tfvars` and keeps it in its
-  state, and git ignores both.
-- **Safe overlap.** The job uploads the database only if nobody changed it since the
-  download, so two overlapping runs cannot silently overwrite each other. On Azure the upload
-  has only been run without a competing run. A lost race has not been provoked there.
-- **A standard environment, asked for by name.** Created without a mode, the Container Apps
-  environment came out as Express in this subscription, and Express cannot run jobs. The
-  `azurerm` provider has no argument for the mode, so the environment alone is defined through
-  the `azapi` provider.
-- **Region.** Azure for Students allows only a few regions and the list changes. The default
-  here is Norway East. `az policy assignment list` shows the current list.
-
-```bash
-cd infra
-cp terraform.tfvars.example terraform.tfvars     # fill in the four values
-terraform init
-terraform apply
-```
-
-The image has to exist before the first `apply`: push to `main` once, which builds it and
-publishes it to GitHub's container registry, and make the package public. Then copy the four
-`AZURE_` values from `terraform output` into the repository variables. From then on every push
-to `main` is tested and rolled out to the web service and the Container Apps job. The first
-two rollouts failed at the login: GitHub names this repository with its ids in the token
-(`repo:owner@id/name@id:...`) and the federated identity expected `repo:owner/name:...`.
-`github_repo` now holds the name as GitHub presents it, and the rollout of 1 January 2027
-went through.
-
-The move on 1 January 2027: the database, the models and `state.json` were copied from the
-Cloud Storage bucket after that day's run on Google Cloud, and the schedule there was paused.
-The job was then started once by hand on Azure. It ran after 12:00, so it fetched and scored
-but added no forecast, and the forecasts already stored were left as they were.
-
-To use the container from a local run, set `STORAGE=azure` and `AZURE_STORAGE_ACCOUNT_URL`,
-log in with `az login`, and give your own user the Storage Blob Data Contributor role on the
-container.
-
-## The same run on Delta tables
-
-`elforecast/lake/` holds the daily run once more, for a lakehouse: the data steps are written
-in PySpark and the tables are Delta tables. It runs as a Databricks job on Azure, and since
-the evening of 1 January 2027 it is the live service: it keeps the public record and
-publishes the `state.json` that the web page reads.
-
-```
-ENTSO-E ─────┐
-             ├──> bronze ──> silver ──> gold ──> champion, challenger ──> record ──> state.json
-Open-Meteo ──┘
-```
-
-| Tables | What they hold | How they are written |
-| --- | --- | --- |
-| bronze | Every value as it was fetched, with the time of the fetch | Rows are only added. Delta refuses a change or a delete |
-| silver | The newest fetched value per series, zone and hour, which is what the SQLite file holds | MERGE from the bronze rows that are new |
-| gold | One row per zone and hour with the inputs of a model, one table per target | Replaced on every run |
-| record | The models, their forecasts, the scores and the events | A forecast or a score is inserted only if it is not there yet |
-
-The job has four tasks, one per arrow up to the models: fetch into bronze, bring silver up to
-date, build gold, and then the daily routine itself. That last task is `job.run`, the same
-function the SQLite service runs, given a store that reads and writes the Delta tables and the
-gold tables as its feature frames. The models, the scoring, the drift checks and the published
-state are the same code.
-
-- **The features are the same.** `lake/features.py` builds in PySpark what `features.py`
-  builds in pandas, with the same limits on what was known. A test builds both from the same
-  made-up data, with missing hours and both clock changes in it, and requires every value to
-  agree to nine digits. The `check` step does the same comparison on the real tables. On
-  Databricks on 1 January 2027, all 96,664 rows per target agreed, with a largest difference
-  of 2e-14 relative to the value.
-- **The record is the same.** A test replays three mornings on a lake and compares the
-  forecasts and the scores with the SQLite run of the same mornings.
-- **Revisions are kept.** Each daily update fetches the last ten days again. The SQLite file
-  keeps only the newest value of an hour. Bronze keeps every fetch, so what was known at an
-  earlier moment can be read back (`silver.latest` with `as_of`). The models still read the
-  newest values, as before.
-- **The data does not need Spark.** It is about 450,000 rows. On a laptop pandas builds both
-  feature frames in 2 seconds and the local Spark session takes 15. The point of this version
-  is the platform, not the speed.
-- **A move, not a second record.** `lake/migrate.py` carries a SQLite file over: the fetched
-  values into bronze if it is empty, and the models, forecasts, scores and events into the
-  record, replacing what the lake held. That is how the public record continued on the day
-  the lake took over.
-
-```bash
-uv run python -m elforecast.lake migrate --local data/lake   # carry over data/elforecast.sqlite
-uv run python -m elforecast.lake all --local data/lake       # fetch, refine, build, forecast
+uv run python -m elforecast.lake migrate --local data/lake   # load that file into Delta tables
+uv run python -m elforecast.lake all --local data/lake       # the four tasks of the job
 uv run python -m elforecast.lake check --local data/lake     # compare gold with pandas
 ```
 
-The local session needs Java 17 or 21 and downloads the Delta Lake jars on its first start.
+The first run loads the history from March 2024, which takes some minutes. Run the job before
+12:00 Swedish time if the forecast should count. The Spark commands need Java 17 or 21 and
+download the Delta Lake jars on their first start. All settings are in `elforecast/config.py`.
 
-### On Azure Databricks
+## Deploy to Azure
 
-`infra/databricks.tf` defines a serverless workspace, a storage account for the tables and an
-access connector, the managed identity Databricks reaches the storage as. `infra/lake.tf`
-defines the catalog with its four schemas, a volume for the model files, a volume on the
-container that `state.json` is published to, and a secret scope with the ENTSO-E token.
-`databricks.yml` defines the job: four tasks on serverless compute, set to start at 10:15
-Swedish time all year, and a second job that runs the check.
+Terraform in `infra/` and the bundle in `databricks.yml` define everything. It runs in an
+Azure for Students subscription.
 
-- **Nothing runs between the jobs.** A serverless workspace has no virtual machines, network
-  or NAT gateway in the subscription. Azure created no second resource group for it. What a
-  run costs has not been measured.
-- **No keys.** Databricks reads and writes the storage account as the access connector's
-  identity. Terraform and the Databricks CLI sign in through `az login`, so no token for
-  Databricks is stored. The ENTSO-E token is in a secret scope, and in the Terraform state.
+| Part | Defined in |
+| --- | --- |
+| The web service, a Container App that scales to zero | `infra/apps.tf` |
+| A serverless Databricks workspace, the storage account for the tables and the identity Databricks reaches it as | `infra/databricks.tf` |
+| The catalog with its four schemas, the volumes for the model files and for `state.json`, and the secret scope | `infra/lake.tf` |
+| The daily job with its four tasks, and the `check` job | `databricks.yml` |
+
+- **No keys.** Databricks reads and writes the storage account as a managed identity, and the
+  web service reads with one of its own. Terraform and the Databricks CLI sign in through
+  `az login`. GitHub Actions deploys through a federated identity that trusts only the main
+  branch of this repository.
+- **One secret.** The ENTSO-E token is in a Databricks secret scope. Terraform reads it from
+  `terraform.tfvars` and keeps it in its state, and git ignores both.
 - **The web service gets one container.** `state.json` is published to a container of its
-  own, and the web service's identity may read that container and nothing else in the lake.
-- **The first runs.** On 1 January 2027 a first run loaded the whole history from ENTSO-E
-  and Open-Meteo into an empty lake, trained two models and forecast, in 9 minutes. A second
-  run took 4 minutes: it fetched the last days again, updated 3,352 hours in silver and added
-  no forecast, since the day's forecasts were already stored.
-- **The takeover.** The same evening the Container Apps job was taken off its schedule, and
-  its database and model files were copied to a volume and carried over by the migration
-  job: 4 models, 1,344 forecasts, 16 scores and 4 events. The run that followed added no
-  forecast and no score. The state it published had the same record, models, events and
-  forecasts as the state on the page. What differed was the time, the share in the inputs
-  check (0.157 against 0.156 for prices) and 71 of 1,056 shown price outcomes, by 0.01
-  EUR/MWh, where a mean ending in half a cent was rounded the other way. Then the web service
-  was pointed at the new container and the schedule was switched on.
-- **One job at a time.** The job allows one run at a time, so two runs cannot write the same
-  tables. The migration job replaces the record with whatever SQLite file lies in the
-  volume's `incoming` folder. That folder was emptied after the move, so a start by mistake
-  fails and changes nothing.
-- **What has not been seen.** The job has not yet run at its scheduled time, and no forecast
-  of its own has been issued before 12:00. What a run costs has not been measured. The
-  rollout from GitHub does not deploy the bundle: after a change to the code the wheel is
-  deployed with `databricks bundle deploy`.
-- **The way back.** The SQLite file of 1 January 2027 is still in the first container. To go
-  back, pause this job (`schedule` in `databricks.yml`), set `job_scheduled` and give the web
-  service `storage_env` again in `infra/apps.tf`. Forecasts made since would stay in the lake.
+  own. The web service may read that container and nothing else in the storage account.
+- **Nothing runs between the jobs.** A serverless workspace has no virtual machines, network
+  or NAT gateway in the subscription.
+- **One run at a time.** A second run of the job never starts while one is going, so two runs
+  cannot write the same tables.
+- **Not seen yet.** The job has not yet run at its scheduled time, and what a run costs has
+  not been measured.
 
 ```bash
 cd infra
+cp terraform.tfvars.example terraform.tfvars           # fill in the four values
+terraform init
 terraform apply -target=azapi_resource.databricks      # the workspace first
 terraform apply                                        # then what is defined inside it
 cd ..
 export DATABRICKS_HOST=$(terraform -chdir=infra output -raw databricks_url)
 databricks bundle deploy                               # build the wheel and create the jobs
 databricks bundle run daily
-databricks bundle run check
 ```
 
-The provider for Databricks can only sign in once the workspace exists, hence the two steps.
-Azure refuses a workspace without a pricing tier, also a serverless one, so the tier is set.
+The web service's image has to exist before the first `apply`: push to `main` once, which
+builds it and publishes it to GitHub's container registry, and make the package public. Then
+copy the four `AZURE_` values from `terraform output` into the repository variables. From
+then on every push to `main` is tested and the new image is rolled out. The Databricks job is
+not part of that rollout: run `databricks bundle deploy` after a change to the code.
+
+The daily routine on a SQLite file can also run as a Container Apps job (`infra/apps.tf`) or
+on Google Cloud (`infra/gcp/`). Both are defined and neither is scheduled. Only one job may
+run every morning, since each would keep a record of its own.
 
 ## Data and licences
 

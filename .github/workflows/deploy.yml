@@ -8,6 +8,9 @@
 # The rollout to Azure needs four repository variables, taken from `terraform output` in infra:
 #   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP
 # No secret is stored: the job proves its identity to the cloud with a short-lived GitHub token.
+#
+# The Databricks job is not rolled out here. It runs a wheel that `databricks bundle deploy`
+# builds and uploads, see databricks.yml.
 name: deploy
 on:
   push:

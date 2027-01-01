@@ -1,6 +1,17 @@
-# The same system on Google Cloud: a Cloud Run job on a daily schedule, a Cloud Run service
-# for the web page that scales to zero, a Cloud Storage bucket for the database, the models
-# and state.json, and Secret Manager for the one secret.
+# The daily routine on a SQLite file, on Google Cloud: a Cloud Run job that Cloud Scheduler
+# starts, a Cloud Run service for the web page that scales to zero, a Cloud Storage bucket for
+# the database, the models and state.json, and Secret Manager for the one secret. Not in use:
+# the live service runs on Azure and the schedule here is paused (schedule_paused).
+#
+#   cp terraform.tfvars.example terraform.tfvars     # fill in the two values
+#   terraform init
+#   terraform apply -target=google_secret_manager_secret.entsoe_token
+#   printf '%s' "$ENTSO" | gcloud secrets versions add elforecast-entsoe-token --data-file=-
+#   terraform apply
+#   ../../scripts/deploy-gcp.sh your-project-id      # build, push and roll out the image
+#
+# The job needs the token to exist before it can be created, hence the two applies. The value
+# is added by hand so that it never enters the Terraform state.
 terraform {
   required_version = ">= 1.6"
   required_providers {

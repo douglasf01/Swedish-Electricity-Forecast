@@ -5,8 +5,7 @@ locals {
     AZURE_STORAGE_ACCOUNT_URL = azurerm_storage_account.state.primary_blob_endpoint
     AZURE_STORAGE_CONTAINER   = azurerm_storage_container.state.name
   }
-  # Where the Databricks job publishes state.json. The web service reads it here since that
-  # job took over on 1 January 2027. To go back, give the web service storage_env again.
+  # Where the Databricks job publishes state.json, which is what the web service reads.
   published_env = {
     STORAGE                   = "azure"
     AZURE_STORAGE_ACCOUNT_URL = azurerm_storage_account.lake.primary_blob_endpoint
@@ -71,7 +70,7 @@ resource "azurerm_container_app" "api" {
   depends_on = [azurerm_role_assignment.api_reads_state, azurerm_role_assignment.api_reads_published]
 }
 
-# The daily job on the SQLite store: fetch, score, check, retrain, forecast, publish.
+# The daily routine on a SQLite file in the state container, as a local run does it.
 resource "azurerm_container_app_job" "job" {
   name                         = "${var.name}-job"
   resource_group_name          = azurerm_resource_group.main.name
@@ -86,8 +85,8 @@ resource "azurerm_container_app_job" "job" {
     identity_ids = [azurerm_user_assigned_identity.job.id]
   }
 
-  # The Databricks job keeps the record since 1 January 2027, so this job is only started by
-  # hand. Two jobs running every morning would each keep their own record.
+  # The Databricks job keeps the record, so this job is only started by hand. Two jobs
+  # running every morning would each keep their own record.
   dynamic "schedule_trigger_config" {
     for_each = var.job_scheduled ? [1] : []
     content {

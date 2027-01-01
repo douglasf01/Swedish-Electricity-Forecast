@@ -38,7 +38,7 @@ variable "job_schedule" {
 }
 
 variable "job_scheduled" {
-  description = "true starts the Container Apps job every morning. It is false since the Databricks job took over on 1 January 2027. Set it to true only after pausing that job (`schedule` in databricks.yml), and point the web service back at the state container."
+  description = "true starts the Container Apps job every morning. Keep it false while the Databricks job is scheduled (`schedule` in databricks.yml), since two jobs would each keep a record of their own."
   type        = bool
   default     = false
 }

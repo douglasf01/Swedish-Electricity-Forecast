@@ -24,9 +24,8 @@ from pyspark.sql import SparkSession
 
 from .. import ingest, job
 from ..config import STOCKHOLM, TARGETS, Settings
-from ..features import build_frame, load_inputs
-from ..store import iso
-from . import features, silver
+from . import features
+from .silver import refresh
 from .store import LakeStore
 from .tables import Lake
 
@@ -41,8 +40,8 @@ def bronze(spark: SparkSession, lake: Lake, today: date, fetch=ingest.sync) -> d
     return fetched
 
 
-def refine(spark: SparkSession, lake: Lake) -> dict:
-    return silver.refresh(spark, lake)
+def silver(spark: SparkSession, lake: Lake) -> dict:
+    return refresh(spark, lake)
 
 
 def gold(spark: SparkSession, lake: Lake, today: date) -> dict:
@@ -65,13 +64,10 @@ def check(spark: SparkSession, lake: Lake, today: date, tolerance: float = 1e-9)
     """Build the features once more with pandas, from the same silver tables, and compare them
     with the gold tables. Raises if a value differs by more than the tolerance, relative to
     its size. Run the same day as the gold step, since both stop at tomorrow."""
-    store = LakeStore(spark, lake)
-    start, end = job.first_day(), today + timedelta(days=1)
-    since = iso(pd.Timestamp(start, tz="UTC") - pd.Timedelta(days=30))
-    inputs = load_inputs(store, since, live_from=pd.Timestamp(today, tz=STOCKHOLM))
+    pandas_frame = job.pandas_frames(LakeStore(spark, lake), today)
     result = {}
     for target in TARGETS:
-        expected = build_frame(inputs, target, start, end)
+        expected = pandas_frame(target)
         actual = features.read(spark, lake, target)
         if set(actual.columns) != set(expected.columns) or len(actual) != len(expected):
             raise ValueError(f"{target}: gold has {actual.shape}, pandas has {expected.shape}")
@@ -127,6 +123,6 @@ def run(
     now = (now or datetime.now(STOCKHOLM)).astimezone(STOCKHOLM)
     if fetch is not None:
         log.info("bronze: %s", bronze(spark, lake, now.date(), fetch))
-    log.info("silver: %s", refine(spark, lake))
+    log.info("silver: %s", silver(spark, lake))
     log.info("gold: %s", gold(spark, lake, now.date()))
     return forecast(spark, lake, settings, publish, now)

@@ -5,8 +5,8 @@ What differs underneath:
 
 - Fetched values are added to bronze with the time of the fetch. Silver is brought up to date
   from bronze by `silver.refresh`, and the reads here come from silver.
-- A forecast or a score that is already stored is kept, as before. Here that is a MERGE that
-  only inserts.
+- A forecast or a score that is already stored is kept. Here that is a MERGE that only
+  inserts.
 - Scores and events are collected during a run and written together, since every write to a
   Delta table is a commit of its own.
 """
@@ -28,47 +28,12 @@ from .tables import (
     ensure,
     epoch,
     epochs,
+    incoming,
     instant,
     iso_text,
-    nan_to_null,
     seconds,
     to_pandas,
     utc_index,
-)
-
-FORECAST_COLUMNS = [
-    "model_id",
-    "role",
-    "target",
-    "zone",
-    "ts",
-    "target_date",
-    "issued_at",
-    "late",
-    "q_low",
-    "q_mid",
-    "q_high",
-    "naive",
-]
-SCORE_COLUMNS = [
-    "model_id",
-    "role",
-    "target",
-    "zone",
-    "target_date",
-    "hours",
-    "mae",
-    "mae_naive",
-    "pinball",
-    "covered",
-    "width",
-    "scored_at",
-]
-
-MARKET_SCHEMA = "series STRING, zone STRING, ts BIGINT, value DOUBLE"
-WEATHER_SCHEMA = (
-    "kind STRING, point STRING, ts BIGINT, temperature DOUBLE, wind10 DOUBLE, wind100 DOUBLE, "
-    "radiation DOUBLE"
 )
 
 
@@ -91,9 +56,13 @@ class LakeStore:
     def _table(self, name: str) -> DataFrame:
         return self.spark.table(self.lake.table(name))
 
-    def _insert_new(self, rows: DataFrame, name: str, keys: list[str]) -> int:
+    def _append(self, name: str, data) -> None:
+        rows = incoming(self.spark, name, data)
+        rows.write.format("delta").mode("append").saveAsTable(self.lake.table(name))
+
+    def _insert_new(self, name: str, data, keys: list[str]) -> int:
         """Insert the rows whose key is not in the table yet. Returns how many that was."""
-        rows.createOrReplaceTempView("new_rows")
+        incoming(self.spark, name, data).createOrReplaceTempView("new_rows")
         match = " AND ".join(f"t.{key} = s.{key}" for key in keys)
         result = self.spark.sql(
             f"MERGE INTO {self.lake.table(name)} t USING new_rows s ON {match} "
@@ -170,22 +139,12 @@ class LakeStore:
 
     def _flush_fetched(self) -> None:
         """Add what was fetched to bronze, all with the same fetch time."""
-        fetched_at = instant(epoch(now_utc()))
-        for name, parts, schema, values in (
-            ("bronze.market", self._market, MARKET_SCHEMA, ["value"]),
-            ("bronze.weather", self._weather, WEATHER_SCHEMA, WEATHER_VALUES),
-        ):
+        fetched_at = epoch(now_utc())
+        for name, parts in (("bronze.market", self._market), ("bronze.weather", self._weather)):
             parts = [part for part in parts if len(part)]
-            if not parts:
-                continue
-            rows = self.spark.createDataFrame(pd.concat(parts, ignore_index=True), schema)
-            rows = (
-                nan_to_null(rows, values)
-                .withColumn("ts", instant(F.col("ts")))
-                .withColumn("fetched_at", fetched_at)
-                .withColumn("source", F.lit(self.source))
-            )
-            rows.write.format("delta").mode("append").saveAsTable(self.lake.table(name))
+            if parts:
+                rows = pd.concat(parts, ignore_index=True)
+                self._append(name, rows.assign(fetched_at=fetched_at, source=self.source))
         self._market, self._weather = [], []
 
     # Models
@@ -193,18 +152,9 @@ class LakeStore:
     def add_model(
         self, model_id: str, target: str, role: str, trained_through: str, n_rows: int, meta: dict
     ) -> None:
-        row = [
-            (model_id, target, role, epoch(now_utc()), trained_through, n_rows, json.dumps(meta))
-        ]
-        rows = self.spark.createDataFrame(
-            row,
-            "model_id STRING, target STRING, role STRING, created_at BIGINT, "
-            "trained_through STRING, n_rows BIGINT, meta STRING",
-        )
-        rows = rows.withColumn("created_at", instant(F.col("created_at"))).withColumn(
-            "trained_through", F.to_date("trained_through")
-        )
-        rows.write.format("delta").mode("append").saveAsTable(self.lake.table("record.models"))
+        created_at = epoch(now_utc())
+        row = (model_id, target, role, created_at, trained_through, n_rows, json.dumps(meta))
+        self._append("record.models", [row])
 
     def set_role(self, model_id: str, role: str) -> None:
         models = self.lake.table("record.models")
@@ -243,19 +193,7 @@ class LakeStore:
         ]
         if not records:
             return 0
-        frame = self.spark.createDataFrame(
-            records,
-            "model_id STRING, role STRING, target STRING, zone STRING, ts BIGINT, "
-            "target_date STRING, issued_at BIGINT, late BOOLEAN, q_low DOUBLE, q_mid DOUBLE, "
-            "q_high DOUBLE, naive DOUBLE",
-        )
-        frame = (
-            nan_to_null(frame, ["naive"])
-            .withColumn("ts", instant(F.col("ts")))
-            .withColumn("target_date", F.to_date("target_date"))
-            .withColumn("issued_at", instant(F.col("issued_at")))
-        )
-        return self._insert_new(frame, "record.forecasts", ["model_id", "zone", "ts"])
+        return self._insert_new("record.forecasts", records, ["model_id", "zone", "ts"])
 
     def forecasts(
         self, target: str | None = None, since_date: str | None = None, model_id: str | None = None
@@ -311,18 +249,7 @@ class LakeStore:
             (*row[:5], int(row[5]), *(float(v) for v in row[6:11]), epoch(row[11]))
             for row in self._scores
         ]
-        frame = self.spark.createDataFrame(
-            records,
-            "model_id STRING, role STRING, target STRING, zone STRING, target_date STRING, "
-            "hours INT, mae DOUBLE, mae_naive DOUBLE, pinball DOUBLE, covered DOUBLE, "
-            "width DOUBLE, scored_at BIGINT",
-        )
-        frame = (
-            nan_to_null(frame, ["mae_naive"])
-            .withColumn("target_date", F.to_date("target_date"))
-            .withColumn("scored_at", instant(F.col("scored_at")))
-        )
-        self._insert_new(frame, "record.scores", ["model_id", "zone", "target_date"])
+        self._insert_new("record.scores", records, ["model_id", "zone", "target_date"])
         self._scores = []
 
     def scores(self, target: str | None = None) -> pd.DataFrame:
@@ -357,11 +284,7 @@ class LakeStore:
             return
         events = self.lake.table("record.events")
         first = self.spark.sql(f"SELECT COALESCE(MAX(seq), 0) + 1 FROM {events}").first()[0]
-        records = [(first + i, *event) for i, event in enumerate(self._events)]
-        frame = self.spark.createDataFrame(
-            records, "seq BIGINT, at BIGINT, kind STRING, target STRING, detail STRING"
-        ).withColumn("at", instant(F.col("at")))
-        frame.write.format("delta").mode("append").saveAsTable(events)
+        self._append("record.events", [(first + i, *event) for i, event in enumerate(self._events)])
         self._events = []
 
     def events(self, limit: int = 50) -> list[dict]:

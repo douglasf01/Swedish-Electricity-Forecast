@@ -40,6 +40,15 @@ def first_day() -> date:
     return datetime.strptime(WEATHER_START, "%Y-%m-%d").date()
 
 
+def pandas_frames(store, today: date):
+    """A function that builds the feature frame of a target with pandas, for every delivery
+    day up to tomorrow. The live weather forecast is used from today on."""
+    start = first_day()
+    since = iso(pd.Timestamp(start, tz="UTC") - pd.Timedelta(days=30))
+    inputs = load_inputs(store, since, live_from=pd.Timestamp(today, tz=STOCKHOLM))
+    return lambda target: build_frame(inputs, target, start, today + timedelta(days=1))
+
+
 def train(
     store: Store, settings: Settings, frame: pd.DataFrame, target: str, role: str, today: date
 ) -> str:
@@ -153,7 +162,7 @@ def run(
 
     `store` and `frames` let the same routine run on other tables than the SQLite file: `store`
     answers to the calls of `Store`, and `frames` returns the feature frame of a target. Without
-    them the SQLite store is used and the frames are built here, with pandas.
+    them the SQLite store is used and the frames are built with pandas.
     """
     now = now or datetime.now(STOCKHOLM)
     now = now.astimezone(STOCKHOLM)
@@ -166,13 +175,7 @@ def run(
         summary["fetched"] = fetch(store, today)
     summary["scored"] = score_pending(store)
 
-    if frames is None:
-        start = first_day()
-        since = iso(pd.Timestamp(start, tz="UTC") - pd.Timedelta(days=30))
-        inputs = load_inputs(store, since, live_from=pd.Timestamp(today, tz=STOCKHOLM))
-
-        def frames(target: str) -> pd.DataFrame:
-            return build_frame(inputs, target, start, tomorrow)
+    frames = frames or pandas_frames(store, today)
 
     checks: dict[str, list[dict]] = {}
     for target in TARGETS:
